@@ -1442,7 +1442,13 @@ not be told from the remote's own Right.
 Each press has a number, as those of the other bars do, and the page tells the
 server of it once its window is up. One made 1.2 to 2.7 s after a close brought up
 no window 4 times in 16 on an OLED65C17LB (webOS 6.5.3), so `lib/barpress.js`
-launches one it does not hear of again.
+launches one it does not hear of again. On the same TV about 1 opening in 20
+brought up no window though the page was drawn and not hidden, so the server had
+heard of it. The window then came about 0.1 s after the next change on the page,
+so the page draws itself again, too little to see, 0.35 and 0.8 s after it opens.
+Drawing all the while instead kept the window from coming at all. As with the
+other bars, one the TV closes in its first 3 s, without the page saying so to
+`/api/bar/closed`, is opened again.
 
 `lib/inputbar.js` keeps the app loaded, hidden, while a key opens it and the
 TV is on: launched with `{ "preload": "full" }` 5 s after the server starts,

@@ -116,19 +116,27 @@ function reopening() {
               });
               after(3500, function () {
                 assert.deepEqual(launched, []);
-                // The input bar's own press: sent again until its page has it, and its leaving the screen is not followed.
+                // The input bar's own press: sent again until its page has it.
                 barPress.pressed('com.tvweb.inputbar', 41);
               });
               after(3650, function () {
                 assert.deepEqual(launched.map(function (l) { return [l.payload.id, l.payload.params.press]; }), [['com.tvweb.inputbar', 41]]);
                 barPress.seen('com.tvweb.inputbar', 41);
                 assert.strictEqual(barPress.waiting('com.tvweb.inputbar'), null);
-                assert.strictEqual(barPress.anyShown(), false);
                 launched = [];
                 console.log('  ✓ a press of the input bar its page never had is sent again too');
+                barPress.exited('com.tvweb.inputbar');
               });
               after(4100, function () {
-                assert.deepEqual(launched, []);
+                assert.deepEqual(launched.map(function (l) { return [l.payload.id, l.payload.params.press]; }), [['com.tvweb.inputbar', 41]]);
+                console.log('  ✓ the input bar closed by the TV as it showed is opened again');
+                launched = [];
+                barPress.seen('com.tvweb.inputbar', 44);
+                assert.strictEqual(barPress.closed('com.tvweb.inputbar', 44), true);
+                barPress.exited('com.tvweb.inputbar');
+              });
+              after(4500, function () {
+                assert.deepEqual(launched, [], 'not the input bar where its page closed it');
                 barPress.seen('com.tvweb.habar', 42);
                 assert.strictEqual(barPress.anyShown(), true, 'bar currently open reports anyShown true');
                 barPress.closed('com.tvweb.habar', 33);
