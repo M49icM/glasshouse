@@ -40,8 +40,8 @@
 var monotonicMs = require('./util').monotonicMs;
 
 var APPS = { 'com.tvweb.homebar': true, 'com.tvweb.habar': true, 'com.tvweb.settingsbar': true };
-// The input bar's app also draws levels and the voice card, so only its presses
-// are followed: whether it is on screen, or was dropped by the TV, is not known.
+// The input bar's app also draws levels and the voice card, which have no press
+// number, so whether the TV dropped it unused is not known (reloadAfter).
 var INPUT_BAR = 'com.tvweb.inputbar';
 // After the press: about when a page preloaded after a close is loading, and
 // past it. A press later than that would surprise.
@@ -149,7 +149,7 @@ function seen(app, n) {
   clearOtherShown(app);
   used[app] = true;
   taken[app] = n;
-  if (app !== INPUT_BAR && closedOn[app] !== n) shown[app] = { press: n, at: monotonicMs(), under: foregroundFn() };
+  if (closedOn[app] !== n) shown[app] = { press: n, at: monotonicMs(), under: foregroundFn() };
   var p = own(pending, app) ? pending[app] : null;
   if (!p || p.press !== n) return false;
   clearTimeout(p.timer);
@@ -159,14 +159,14 @@ function seen(app, n) {
 
 // app's page closed itself, last having taken press n.
 function closed(app, n) {
-  if (!own(APPS, app)) return false;
+  if (!own(APPS, app) && app !== INPUT_BAR) return false;
   used[app] = true;
   if (typeof n === 'number' && n > 0) closedOn[app] = n;
   delete shown[app];
   return true;
 }
 
-// app is no longer running (lib/homebar.js and lib/habar.js see it go).
+// app is no longer running (lib/homebar.js, lib/inputbar.js and the others see it go).
 function exited(app) {
   var s = own(shown, app) ? shown[app] : null;
   if (!s) return false;
@@ -200,7 +200,7 @@ function dropWait(app) {
 /*
  * How long to leave app, which has stopped running, before loading it again:
  * usualMs, or longer where the TV keeps dropping it. The input bar's page does
- * not say when it is opened or closed, so it waits as long as the others do.
+ * not say when it draws a level, so it waits as long as the others do.
  */
 function reloadAfter(app, usualMs) {
   if (!own(APPS, app)) {

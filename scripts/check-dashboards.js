@@ -736,9 +736,10 @@ async function visitInputBarPressCloses(browser, base, problems) {
     page.on('pageerror', e => problems.push(name + e.message));
     await page.addInitScript(() => { window.close = () => { window.closeAsked = true; };
       Object.defineProperty(document, 'hidden', { get: () => window.noWindow === true }); });
-    const seen = [];
+    const seen = [], closed = [];
     await page.route('http://localhost:8080/**', route => {
       const url = new URL(route.request().url());
+      if (url.pathname === '/api/bar/closed') closed.push(url.searchParams.get('press'));
       if (url.pathname === '/assets/devicons.js') return route.continue({ url: base + '/assets/devicons.js' });
       if (url.pathname === '/api/home/now') return route.fulfill({ json: { kind: 'input', port: 2, devices: ['hdmi2'], behindHome: false } });
       if (url.pathname === '/api/bar/seen') seen.push(url.searchParams.get('press'));
@@ -762,9 +763,13 @@ async function visitInputBarPressCloses(browser, base, problems) {
       await page.waitForTimeout(300);
       if (JSON.stringify(seen) !== '["1"]') problems.push(name + 'told of ' + JSON.stringify(seen) + ', not of press 1 once');
       if (await page.locator('.tile.focus').textContent() !== before || await page.evaluate(() => window.closeAsked)) problems.push(name + 'a press sent again was taken as another');
+      // Drawn again once it should be up, for a window that did not come, and only for a moment.
+      await page.waitForSelector('body.on.again', { timeout: 2000 });
+      await page.waitForSelector('body.on:not(.again)', { timeout: 2000 });
       await press(2);
       if (closes) {
         await page.waitForFunction(() => window.closeAsked);
+        if (JSON.stringify(closed) !== '["2"]') problems.push(name + 'the server was told it closed on ' + JSON.stringify(closed));
         if (await page.locator('.tile.focus').textContent() !== before) problems.push(name + 'it moved as well');
         await press(3);
         await page.waitForTimeout(100);

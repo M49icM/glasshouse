@@ -16,6 +16,8 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
 .on #bar{-webkit-transform:none;transform:none}
 /* Opening is at once: only closing fades. */
 .on #shade,.on #bar{-webkit-transition:none;transition:none}
+/* Too little to see, but drawn again: drawAgain below. */
+.on.again #bar{opacity:.98}
 #tiles{display:inline-block;white-space:nowrap;font-size:0;padding:14px 16px;border-radius:52px;
   background:linear-gradient(160deg,#303236,#111214 58%,#18191b);box-shadow:inset 0 0 0 2px rgba(255,255,255,.22)}
 .tile{display:inline-block;vertical-align:top;position:relative;width:322px;height:120px;margin:10px;padding:0 20px;
@@ -320,6 +322,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     document.body.className = osdStyle + (osdBlue ? ' osdblue' : '') + (osdVolume ? ' vol' : '') + (osdVolume && osdMuted ? ' muted' : '');
     // Not closed for real if a press shows the bar again while it fades (osdShow).
     clearTimeout(osdCloseTimer);
+    tellClosed();
     osdCloseTimer = setTimeout(function () { window.close(); }, 170);
   }
   function osdFollow() {
@@ -367,8 +370,35 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     closing = true;
     if (switching) clearSwitcher();
     clearTimeout(switchTimer);
+    stopDrawingAgain();
+    tellClosed();
     document.body.className = bodyClass(false);
     setTimeout(function () { if (closing) { goneAt = Date.now(); window.close(); } }, 160);
+  }
+  // Closed here, not by the TV, which the server opens again (lib/barpress.js).
+  function tellClosed() {
+    if (seenPress) getJson(BASE + '/api/bar/closed?app=com.tvweb.inputbar&press=' + seenPress, function () {});
+  }
+  /*
+   * On a C1 (webOS 6.5.3), about 1 opening in 20 brought up no window, though
+   * the page was drawn and not hidden: the window came only with the next
+   * change on the page, as it closed. So the bar is drawn again once it should
+   * be up. Not sooner or for longer: a page drawn all the while its window
+   * was opening never got one.
+   */
+  var AGAIN_MS = [350, 800], AGAIN_FOR_MS = 40;
+  var againTimers = [];
+  function drawAgain() {
+    if (closing || !/\bon\b/.test(document.body.className)) return;
+    var sys = window.webOSSystem || window.PalmSystem;
+    try { if (sys && sys.activate) sys.activate(); } catch (e) {}
+    document.body.classList.add('again');
+    againTimers.push(setTimeout(function () { document.body.classList.remove('again'); }, AGAIN_FOR_MS));
+  }
+  function stopDrawingAgain() {
+    againTimers.forEach(clearTimeout);
+    againTimers = [];
+    document.body.classList.remove('again');
   }
   function stillThere() {
     clearTimeout(idle);
@@ -536,6 +566,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     vOpen = false;
     document.body.className = '';
     clearTimeout(osdCloseTimer);
+    tellClosed();
     osdCloseTimer = setTimeout(function () { window.close(); }, 220);
   }
   function voiceShow() {
@@ -759,6 +790,8 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
       } catch (e) {}
     }
     stillThere();
+    stopDrawingAgain();
+    againTimers = AGAIN_MS.map(function (ms) { return setTimeout(drawAgain, ms); });
     now = null;
     cat = null;
     waiting = window.glasshouseDevIcon ? 2 : 3;
