@@ -1406,6 +1406,12 @@ function filterSource() {
     '            if (sent === undefined || !holdIds.hasOwnProperty(codes[button])) continue;',
     '            if (!ids.hasOwnProperty(sent) && !holdIds.hasOwnProperty(sent)) heldIds[sent] = holdIds[codes[button]];',
     '        }',
+    '        // Buttons with a press and no hold set: what the remote sends for them held is kept from LG.',
+    '        var none = value.holdNone || [];',
+    '        for (var n = 0; n < none.length; n++) {',
+    '            var kept = sends[none[n]];',
+    '            if (kept !== undefined && !ids.hasOwnProperty(kept) && !holdIds.hasOwnProperty(kept)) heldIds[kept] = "";',
+    '        }',
     '        // A remote that sends a button\'s own key when held, and the other when pressed.',
     '        var swapped = value.swapped || [];',
     '        for (var i = 0; i < swapped.length; i++) {',
@@ -1965,6 +1971,21 @@ function swappedButtons(map, holds) {
   });
 }
 
+/*
+ * The buttons whose press is set and whose hold is None, where the key the
+ * remote sends for them held can be kept from LG: only on a remote whose list
+ * is complete and has no other button sending that key, as the MR25GA's Home
+ * Hub button sends what Input held is taken to.
+ */
+function noneHeldButtons(map, holds) {
+  var remote = pairedRemoteFn();
+  if (!remote || remote.complete !== true) return [];
+  return KEYS.filter(function (k) {
+    if (!k.heldSymbol || map[k.key] === undefined || holds[k.key]) return false;
+    return !KEYS.some(function (o) { return o.symbol === k.heldSymbol && remotes.hasKey(remote, o.key); });
+  }).map(function (k) { return k.key; });
+}
+
 // Whether a press of this button reaches the filter as the key the remote sends for it held.
 function pressSwapped(name) {
   return nativeFilters !== true && swappedButtons(readMap(), readHolds()).indexOf(name) !== -1;
@@ -1990,6 +2011,8 @@ function writeKeys(map, cb, home, starting) {
   }
   var swapped = swappedButtons(value.keys, holds);
   if (swapped.length) value.swapped = swapped;
+  var holdNone = noneHeldButtons(value.keys, holds).filter(function (k) { return swapped.indexOf(k) === -1; });
+  if (holdNone.length) value.holdNone = holdNone;
   if (home) value.home = home;
   if (starting) value.starting = starting;
   var step = readStoredBrightnessStep();
