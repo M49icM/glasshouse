@@ -21,6 +21,7 @@
  * Strict ES5: runs on node 0.12.
  */
 var fs = require('fs');
+var monotonicMs = function () { var t = process.hrtime(); return t[0] * 1e3 + t[1] / 1e6; };
 
 // Where the images keep it: /usr/lib/nodejs on webOS 9, /usr/palm/nodejs on webOS 4.
 var PLACES = (process.env.TVWEB_PALMBUS || '/usr/lib/nodejs/palmbus.js:/usr/palm/nodejs/palmbus.js').split(':');
@@ -50,8 +51,9 @@ var keepOnTimeout = process.env.MODE === 'keep';
  * watching their numbers until libuv next lets it look, a millisecond or more
  * later. Anything opened meanwhile takes one of those numbers, the lowest
  * free, and if the loop watches it too, the binding's stop aborts the process
- * (uv__io_stop, above): an OLED65C17LB (webOS 6.5.3, node 8.12.0) did, twice in
- * two hours. So the numbers are taken at once by files the loop never watches,
+ * (uv__io_stop, above): the server on an OLED65C17LB (webOS 6.5.3, node 8.12.0)
+ * did, and a test timing calls out beside other sockets did in 2 runs of 3,
+ * within 10 s, and never with the numbers held. So the numbers are taken at once by files the loop never watches,
  * and given back a few turns of the loop later.
  */
 var HOLD_TURNS = 5;
@@ -137,6 +139,16 @@ function retire(h) {
   });
 }
 
+/*
+ * After the loop has stood still, its timers run before it reads its sockets,
+ * so a call's time was up with its answer waiting. The OLED65C17LB's server is
+ * busy for 2 s as it starts, and once stood still for 28 s on a stuck child
+ * (lib/children.js): each time calls were given up and the handle retired. A
+ * wait that ends this late gets a moment more.
+ */
+var LATE_MS = 100;
+var LATE_WAIT_MS = 500;
+
 function available() { return !!load(); }
 // Whether a handle may have been opened and can be retired, closing its sockets (lib/children).
 function retires() { return !!lib && !keepOnTimeout; }
@@ -170,7 +182,13 @@ function call(uri, payload, waitMs, cb) {
     return process.nextTick(function () { finish(e); });
   }
   inFlight.push(finish);
-  timer = setTimeout(function () {
+  var due = monotonicMs() + waitMs, waitedMore = false;
+  timer = setTimeout(function expired() {
+    if (!waitedMore && monotonicMs() - due > LATE_MS) {
+      waitedMore = true;
+      timer = setTimeout(expired, LATE_WAIT_MS);
+      return;
+    }
     // The handle goes first, so a call made from this one's callback opens the new one.
     var at = inFlight.indexOf(finish);
     if (at !== -1) inFlight.splice(at, 1);

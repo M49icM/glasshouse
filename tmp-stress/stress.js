@@ -19,7 +19,7 @@ srv.listen(0, '127.0.0.1', function () {
   var port = srv.address().port;
   function conn() { var c = net.connect(port, '127.0.0.1'); stats.conns++; c.on('error', function () {}); c.on('data', function () {}); }
   setInterval(function () { for (var i = 0; i < 3; i++) one(i, 2000); }, 40);
-  setInterval(function () { one(0, 1); conn(); setTimeout(conn, 0); }, 200);
+  setInterval(function () { one(0, 1); conn(); setTimeout(conn, 0); }, 70);
   setInterval(conn, 15);
 });
 function report(why) {
