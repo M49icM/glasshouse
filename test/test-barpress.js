@@ -105,8 +105,18 @@ function reopening() {
                 barPress.pressed('com.tvweb.habar', 33);
                 barPress.seen('com.tvweb.habar', 33);
               });
+              // To the input bar, whose page tells of nothing: over a bar on screen, and before one's page had its press.
               after(450, function () {
+                barPress.pressed('com.tvweb.settingsbar', 40);
+                barPress.seen('com.tvweb.settingsbar', 40);
+                assert.strictEqual(barPress.pressed('com.tvweb.inputbar', 0), true);
+                barPress.exited('com.tvweb.settingsbar');
+                barPress.pressed('com.tvweb.settingsbar', 41);
+                barPress.pressed('com.tvweb.inputbar', 0);
+              });
+              after(3500, function () {
                 assert.deepEqual(launched, []);
+                barPress.seen('com.tvweb.habar', 42);
                 assert.strictEqual(barPress.anyShown(), true, 'bar currently open reports anyShown true');
                 barPress.closed('com.tvweb.habar', 33);
                 assert.strictEqual(barPress.anyShown(), false, 'closing the bar clears anyShown');

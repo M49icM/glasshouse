@@ -1599,7 +1599,8 @@ function filterSource() {
     '}',
     // A bar's page loading again after a close loses a press made meanwhile,
     // though the launch is accepted: the server launches it again where the
-    // page does not say it had it (lib/barpress.js).
+    // page does not say it had it (lib/barpress.js). The input bar's press is
+    // told too, as it takes another bar's place.
     'function glasshouseTellBarPress(id, press) {',
     '    try {',
     '        var x = new XMLHttpRequest();',
@@ -1741,7 +1742,10 @@ function filterSource() {
     '            lunaCall.send("com.webos.service.tvpower", "/power/powerOff", JSON.stringify({ "reason": "remoteKey" }), function () {});',
     '        }',
     '    } else if (id === ' + JSON.stringify(appSwitcher.action) + ') {',
-    '        if (pressed && !autoRepeat) applicationManager.launch(' + JSON.stringify(INPUT_BAR) + ', JSON.stringify({ "glasshouse": "switcher" }));',
+    '        if (pressed && !autoRepeat) {',
+    '            applicationManager.launch(' + JSON.stringify(INPUT_BAR) + ', JSON.stringify({ "glasshouse": "switcher" }));',
+    '            glasshouseTellBarPress(' + JSON.stringify(INPUT_BAR) + ', 0);',
+    '        }',
     '    } else if (id === ' + JSON.stringify(INPUT_BAR) + ' && glasshouseBarInFront()) {',
     // Relaunching a window already on screen redraws it, which shows as a
     // flash, so a further press goes to the bar as Right (Linux KEY_RIGHT 106,
@@ -1758,6 +1762,7 @@ function filterSource() {
     '            : (glasshouseBar ? JSON.stringify({ "glasshouse": "bar", "press": ++glasshouseBarPress }) : "{}"));',
     '        if (glasshouseBar || id === ' + JSON.stringify(INPUT_BAR) + ') glasshouseBarSpinnerShow(id);',
     '        if (glasshouseBar) glasshouseTellBarPress(id, glasshouseBarPress);',
+    '        else if (id === ' + JSON.stringify(INPUT_BAR) + ') glasshouseTellBarPress(id, 0);',
     '    }',
     '    return KeyPolicy.Accepted;',
     '}',

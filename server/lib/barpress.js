@@ -40,6 +40,8 @@
 var monotonicMs = require('./util').monotonicMs;
 
 var APPS = { 'com.tvweb.homebar': true, 'com.tvweb.habar': true, 'com.tvweb.settingsbar': true };
+// The input bar's page tells of nothing, so a press for it is only known to take another bar's place.
+var INPUT_BAR = 'com.tvweb.inputbar';
 // After the press: about when a page preloaded after a close is loading, and
 // past it. A press later than that would surprise.
 var RETRY_AT_MS = [700, 1500, 2500];
@@ -112,11 +114,22 @@ function clearOtherShown(app) {
   });
 }
 
+// A press for another bar: neither one on screen nor one still to come is opened again.
+function replacedBy(app) {
+  clearOtherShown(app);
+  Object.keys(pending).forEach(function (other) {
+    if (other === app) return;
+    clearTimeout(pending[other].timer);
+    delete pending[other];
+  });
+}
+
 // The key filter launched app for press number n. A later press takes its place.
 function pressed(app, n) {
+  if (app === INPUT_BAR) { replacedBy(app); return true; }
   if (!valid(app, n)) return false;
   // Opening another bar replaces whichever one was on screen: its exit is expected.
-  clearOtherShown(app);
+  replacedBy(app);
   used[app] = true;
   // Someone is using the bars: none waits longer than usual.
   drops = {};
