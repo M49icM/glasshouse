@@ -1204,6 +1204,18 @@ A Magic Remote times some buttons itself. Held, an MR22N's Guide sends List
 so the timer above never starts. The filter takes the key each of these sends
 (`heldSymbol` in `KEYS`) as the button's hold, unless that key has a press or
 hold of its own. Input is given the same with `Qt.Key_Video`, the Home Hub key.
+With the button's press set and no hold, that key does nothing (`holdNone`), as
+the tab says None, but only on a remote whose list in `remotes.json` is complete
+and has no other button that sends it. A press set on that key itself, such as
+Home Hub's for Input held, is moved to the button's hold on such a remote.
+
+An MR21N sends the two the other way round: List pressed, Guide held. Its entry
+in `remotes.json` says so (`swappedHolds`), and while it is the paired remote
+the filter does Guide's press for List and its hold for Guide, at once. With the
+press set and no hold, it keeps Guide from LG too, as the tab says None. The
+Remote tab then leaves out the separate List / Guide key, unless it is set. The
+filter is not told which remote a press came from, so a second remote used
+beside it follows the paired one.
 
 A short press of a key LG still has is pressed again for LG's filters, and this
 filter lets that press and release through once (`glasshousePassCode`). Codes up
