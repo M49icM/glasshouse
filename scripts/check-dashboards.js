@@ -766,11 +766,15 @@ async function visitInputBarPressCloses(browser, base, problems) {
     const name = 'Input bar, a further press ' + (closes ? 'closes' : 'moves on') + ': ';
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
     page.on('pageerror', e => problems.push(name + e.message));
-    await page.addInitScript(() => { window.close = () => { window.closeAsked = true; }; });
+    await page.addInitScript(() => { window.close = () => { window.closeAsked = true; };
+      Object.defineProperty(document, 'hidden', { get: () => window.noWindow === true }); });
+    const seen = [], closed = [];
     await page.route('http://localhost:8080/**', route => {
       const url = new URL(route.request().url());
+      if (url.pathname === '/api/bar/closed') closed.push(url.searchParams.get('press'));
       if (url.pathname === '/assets/devicons.js') return route.continue({ url: base + '/assets/devicons.js' });
       if (url.pathname === '/api/home/now') return route.fulfill({ json: { kind: 'input', port: 2, devices: ['hdmi2'], behindHome: false } });
+      if (url.pathname === '/api/bar/seen') seen.push(url.searchParams.get('press'));
       if (url.pathname === '/api/home/catalogue') return route.fulfill({ json: { ok: true, layout: { inputBarPressCloses: closes }, order: { dev: ['hdmi1', 'hdmi2'] },
         devices: [{ id: 'hdmi1', name: 'HDMI 1', input: 'hdmi1', port: 1 }, { id: 'hdmi2', name: 'Mac', input: 'hdmi2', port: 2 }] } });
       return route.fulfill({ json: {} });
@@ -778,32 +782,54 @@ async function visitInputBarPressCloses(browser, base, problems) {
     try {
       await page.goto(base + '/assets/inputbar-app/index.html');
       await page.waitForFunction(() => localStorage.getItem('glasshouse.inputbar'));
+      await page.evaluate(() => new MutationObserver(() => { if (/\bon again\b/.test(document.body.className)) window.drawnAgain = true; })
+        .observe(document.body, { attributes: true }));
       const before = await page.locator('.tile.focus').textContent();
-      const press = () => page.evaluate(() => document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: {} })));
-      await press();
+      const press = n => page.evaluate(n => document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: { glasshouse: 'bar', press: n } })), n);
+      const show = on => page.evaluate(on => { window.noWindow = !on; document.dispatchEvent(new Event('visibilitychange')); }, on);
+      // A press that brought up no window is not told of until one is there, and neither moves on nor closes when sent again.
+      await show(false);
+      await press(1);
+      await press(1);
+      if (seen.length) problems.push(name + 'a press with no window was told of');
+      await show(true);
+      await press(1);
+      await page.waitForTimeout(300);
+      if (JSON.stringify(seen) !== '["1"]') problems.push(name + 'told of ' + JSON.stringify(seen) + ', not of press 1 once');
+      if (await page.locator('.tile.focus').textContent() !== before || await page.evaluate(() => window.closeAsked)) problems.push(name + 'a press sent again was taken as another');
+      // Drawn again once it should be up, for a window that did not come, and only for a moment.
+      await page.waitForFunction(() => window.drawnAgain && !document.body.classList.contains('again'), null, { timeout: 2000 });
+      await press(2);
       if (closes) {
         await page.waitForFunction(() => window.closeAsked);
+        if (JSON.stringify(closed) !== '["2"]') problems.push(name + 'the server was told it closed on ' + JSON.stringify(closed));
         if (await page.locator('.tile.focus').textContent() !== before) problems.push(name + 'it moved as well');
-        // One relaunch can reach the page twice: it opens the bar once, and closes it once.
-        const twice = n => page.evaluate(n => {
-          for (let i = 0; i < 2; i++) document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: { pressCloses: true, press: n } }));
-          return document.body.classList.contains('on');
-        }, n);
-        if (!await twice(1)) problems.push(name + 'the press after that did not open it');
-        if (await twice(2)) problems.push(name + 'a press handed over twice did not close it');
-        await page.evaluate(() => localStorage.removeItem('glasshouse.inputbar'));
-        await twice(3);
-        // Open, with what it asked the server for in.
-        await page.waitForFunction(() => localStorage.getItem('glasshouse.inputbar'));
-        const up = await page.evaluate(() => {
-          const relaunch = detail => document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail }));
-          relaunch({ glasshouse: 'osd', level: 50 });
-          relaunch({ glasshouse: 'osd', level: 'none' });
-          relaunch({});
-          return /\bon\b/.test(document.body.className);
+        await press(3);
+        await page.waitForTimeout(100);
+        if (seen.indexOf('3') !== -1) problems.push(name + 'a press was taken by the page as it went');
+      } else {
+        if (await page.locator('.tile.focus').textContent() === before) problems.push(name + 'it did not move');
+        // The server hears that it closes before the input opens, so it is not opened again over the input.
+        await page.evaluate(() => {
+          window.PalmServiceBridge = function () {};
+          window.PalmServiceBridge.prototype.call = () => { window.launchedInput = true; };
+          document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 13, bubbles: true }));
         });
-        if (!up) problems.push(name + 'a press as the level bar faded out was lost');
-      } else if (await page.locator('.tile.focus').textContent() === before) problems.push(name + 'it did not move');
+        if (!await page.evaluate(() => window.launchedInput)) problems.push(name + 'OK opened no input');
+        if (!await waitUntil(page, () => closed.length) || await page.evaluate(() => window.closeAsked)) problems.push(name + 'the server was not told of closing before the input opened');
+      }
+      // A press as the level bar fades out opens the bar.
+      await page.waitForFunction(() => window.closeAsked);
+      const up = await page.evaluate(() => {
+        const relaunch = detail => document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail }));
+        relaunch({ glasshouse: 'osd', level: 50 });
+        relaunch({ glasshouse: 'osd', level: 'none' });
+        const now = Date.now;
+        Date.now = () => now() + 2000;
+        relaunch({ glasshouse: 'bar', press: 9 });
+        return /\bon\b/.test(document.body.className);
+      });
+      if (!up) problems.push(name + 'a press as the level bar faded out was lost');
     } finally {
       await page.close();
     }

@@ -1451,7 +1451,7 @@ step(function (next) {
     f.handle(1006, false, false);
     assert.deepEqual(focusKeys, [], 'no Right');
     assert.deepEqual(f.launched.map(function (l) { return [l.id, JSON.parse(l.params)]; }),
-      [['com.tvweb.inputbar', { pressCloses: true, press: 1 }], ['com.tvweb.inputbar', { pressCloses: true, press: 2 }]], 'one relaunch, which the page closes at');
+      [1, 2].map(function (n) { return ['com.tvweb.inputbar', { glasshouse: 'bar', press: n, pressCloses: true }]; }), 'one relaunch, which the page closes at');
     bar.closes = false;
     rk.inputBarPressChanged();
     setImmediate(guard(function () {
