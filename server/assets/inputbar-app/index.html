@@ -198,8 +198,9 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     if (!e.port) return false;
     return e.port === onPort && (!onDevs || onDevs.indexOf(e.id) !== -1);
   }
+  // LG's Live TV in front is not the player a TV tile that opens Glasshouse opens.
   function isOn(e) {
-    return !underHome && isLast(e);
+    return !underHome && !(e && e.opens) && isLast(e);
   }
   function isSoleOn(e) {
     return isOn(e) && (!onDevs || onDevs.length <= 1);
