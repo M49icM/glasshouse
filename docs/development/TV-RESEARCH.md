@@ -5013,6 +5013,14 @@ HDMI 3 in front.
   a `"preload": "full"` launch emits no `webOSRelaunch`. On the same B8, a single
   relaunch with `params` dispatches duplicate `webOSRelaunch` events 1–19 ms
   apart, each carrying `ev.detail` populated from `params`.
+- On an OLED65C17LB (webOS 6.5.3), an overlay preloaded that way and then
+  launched sometimes got no window: 17 of about 270 openings of the input bar had
+  none 1 s later. The page had drawn, `document.hidden` was false, and sam
+  listed the app as running. The window came about 0.1 s after the next change on
+  the page. With `activate()` and one small change 0.35 s after it was drawn, all
+  182 openings got their window, 9 of them only then. A page changing every 50 ms
+  as it opened never got one (0 of 40), and its `requestAnimationFrame` ran
+  once a second.
 - Launching a card window already on screen, as Glasshouse Home is, redraws
   it, which shows as a flash on each press.
 - In the compositor's key filters, `global.isForegroundApp(id)` is true for

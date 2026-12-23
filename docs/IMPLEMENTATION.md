@@ -1420,6 +1420,19 @@ opens it like any app, except that while it is in front
 `global.sendKeyToFocusWindow`, with Linux's `KEY_RIGHT` (106) as LG's
 `appLaunch.js` names it: launching a window already on screen redraws it,
 which shows as a flash. A relaunch that does reach the page moves it on too.
+With **Press again to close** on (`inputBarPressCloses` in `home.json`, given to
+the filter in `glasshouse.remoteKeys`), the filter relaunches the bar with
+`"pressCloses": true` instead, and the page closes: as a key, the press could
+not be told from the remote's own Right.
+
+Each press has a number, as those of the other bars do, and the page tells the
+server of it once its window is up, so `lib/barpress.js` launches again one made
+while the page was going or loading. As with the other bars, one the TV closes in
+its first 3 s, without the page saying so to `/api/bar/closed`, is opened again.
+A C1 (webOS 6.5.3) also brought up no window for about 1 opening in 20 with the
+page drawn and not hidden, so 0.35 and 0.8 s after it is first drawn the page
+calls `activate()` and draws itself again, too little to see. The measurements are in
+[TV-RESEARCH.md](development/TV-RESEARCH.md#overlay-web-apps-and-the-input-bar-webos-653-c1).
 
 `lib/inputbar.js` keeps the app loaded, hidden, while a key opens it and the
 TV is on: launched with `{ "preload": "full" }` 5 s after the server starts,

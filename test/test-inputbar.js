@@ -10,10 +10,11 @@
 var assert = require('assert');
 
 // Timers run at once, so each step's preload is seen before the next.
-var realSetTimeout = setTimeout;
-global.setTimeout = function (fn) { process.nextTick(fn); return { unref: function () {} }; };
+var realSetTimeout = setTimeout, waits = [];
+global.setTimeout = function (fn, ms) { waits.push(ms); process.nextTick(fn); return { unref: function () {} }; };
 
 var bar = require('../server/lib/inputbar');
+var barPress = require('../server/lib/barpress');
 
 console.log('Running test-inputbar.js ...');
 
@@ -79,6 +80,22 @@ step(function (next) {
       next();
     }, 5);
   }, 5);
+});
+
+step(function (next) {
+  bar.runningChanged({ running: [{ id: 'com.tvweb.inputbar' }] });
+  barPress.seen('com.tvweb.inputbar', 5);
+  waits = [];
+  bar.runningChanged({ running: [] });
+  assert.deepEqual(waits, [300, 1200], 'opened again after 300 ms, and preloaded only well after that');
+  bar.runningChanged({ running: [{ id: 'com.tvweb.inputbar' }] });
+  barPress.seen('com.tvweb.inputbar', 6);
+  barPress.closed('com.tvweb.inputbar', 6);
+  waits = [];
+  bar.runningChanged({ running: [] });
+  assert.deepEqual(waits, [300], 'closed by its page: only preloaded');
+  console.log('  ✓ one the TV closed as it showed is not preloaded as it is opened again');
+  realSetTimeout(next, 5);
 });
 
 step(function (next) {

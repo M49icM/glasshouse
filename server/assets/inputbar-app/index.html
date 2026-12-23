@@ -16,6 +16,8 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
 .on #bar{-webkit-transform:none;transform:none}
 /* Opening is at once: only closing fades. */
 .on #shade,.on #bar{-webkit-transition:none;transition:none}
+/* Too little to see, but drawn again: drawAgain below. */
+.on.again #bar{opacity:.98}
 #tiles{display:inline-block;white-space:nowrap;font-size:0;padding:14px 16px;border-radius:52px;
   background:linear-gradient(160deg,#303236,#111214 58%,#18191b);box-shadow:inset 0 0 0 2px rgba(255,255,255,.22)}
 .tile{display:inline-block;vertical-align:top;position:relative;width:322px;height:120px;margin:10px;padding:0 20px;
@@ -180,7 +182,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
   // A press landing on another input switches to it this long after, as
   // LG's input bar does, unless another press moves on first.
   var SWITCH_MS = 1000;
-  var list = [], focus = 0, onPort = null, onDevs = null, underHome = false, isTransparent = false, switchOnOk = false, idle = null, switchTimer = null, closing = false;
+  var list = [], focus = 0, onPort = null, onDevs = null, underHome = false, isTransparent = false, switchOnOk = false, pressCloses = false, idle = null, switchTimer = null, closing = false, goneAt = 0;
 
   function $(id) { return document.getElementById(id); }
   function bodyClass(on) {
@@ -320,6 +322,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     document.body.className = osdStyle + (osdBlue ? ' osdblue' : '') + (osdVolume ? ' vol' : '') + (osdVolume && osdMuted ? ' muted' : '');
     // Not closed for real if a press shows the bar again while it fades (osdShow).
     clearTimeout(osdCloseTimer);
+    tellClosed();
     osdCloseTimer = setTimeout(function () { window.close(); }, 170);
   }
   function osdFollow() {
@@ -367,8 +370,37 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     closing = true;
     if (switching) clearSwitcher();
     clearTimeout(switchTimer);
+    stopDrawingAgain();
+    tellClosed();
     document.body.className = bodyClass(false);
-    setTimeout(function () { if (closing) window.close(); }, 160);
+    setTimeout(function () { if (closing) { goneAt = Date.now(); window.close(); } }, 160);
+  }
+  // Closed here, not by the TV, which the server opens again (lib/barpress.js).
+  function tellClosed() {
+    if (seenPress) getJson(BASE + '/api/bar/closed?app=com.tvweb.inputbar&press=' + seenPress, function () {});
+  }
+  /*
+   * On a C1 (webOS 6.5.3), about 1 opening in 20 brought up no window, though
+   * the page was drawn and not hidden: the window came only with the next
+   * change on the page, as it closed. So the bar is activated and drawn again
+   * once it should be up. Not sooner or for longer: a page drawn all the while
+   * its window was opening never got one. Not a hidden page either: activating
+   * one would bring up a bar nobody opened.
+   */
+  var AGAIN_MS = [350, 800], AGAIN_FOR_MS = 40;
+  var againTimers = [], againDue = false;
+  function drawAgain() {
+    if (closing || document.hidden || !/\bon\b/.test(document.body.className)) return;
+    var sys = window.webOSSystem || window.PalmSystem;
+    try { if (sys && sys.activate) sys.activate(); } catch (e) {}
+    document.body.classList.add('again');
+    againTimers.push(setTimeout(function () { document.body.classList.remove('again'); }, AGAIN_FOR_MS));
+  }
+  function stopDrawingAgain() {
+    againTimers.forEach(clearTimeout);
+    againTimers = [];
+    againDue = false;
+    document.body.classList.remove('again');
   }
   function stillThere() {
     clearTimeout(idle);
@@ -477,6 +509,10 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     var d = list[focus];
     if (!d || isSoleOn(d)) return close();
     clearTimeout(idle);
+    stopDrawingAgain();
+    // Before the switch: the TV can close the bar as the input opens, and the
+    // server would open it again over the input.
+    tellClosed();
     launchInput(d, close);
     // The switch happens on the TV whether or not the answer gets back here.
     setTimeout(close, 1200);
@@ -536,6 +572,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     vOpen = false;
     document.body.className = '';
     clearTimeout(osdCloseTimer);
+    tellClosed();
     osdCloseTimer = setTimeout(function () { window.close(); }, 220);
   }
   function voiceShow() {
@@ -675,6 +712,11 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     $('tiles').className = '';
     if (!reuse) render();
     document.body.className = bodyClass(true);
+    // From the first time it is drawn, which can wait for the server.
+    if (againDue) {
+      againDue = false;
+      againTimers = AGAIN_MS.map(function (ms) { return setTimeout(drawAgain, ms); });
+    }
     stillThere();
   }
 
@@ -696,11 +738,12 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     document.documentElement.classList.toggle('blue-grey', blueGrey);
     var trans = !!(cat.layout && cat.layout.inputBarTransparent);
     switchOnOk = !!(cat.layout && cat.layout.inputBarSwitchOnOk);
+    pressCloses = !!(cat.layout && cat.layout.inputBarPressCloses);
     var same = JSON.stringify(fresh) === JSON.stringify(list) && port === onPort && JSON.stringify(devs) === JSON.stringify(onDevs) && under === underHome && trans === isTransparent;
     // Never persist a viewing destination or accept OK on a stale shortcut.
     try {
       if (previousEnabled) window.localStorage.removeItem(CACHE);
-      else window.localStorage.setItem(CACHE, JSON.stringify({ list: fresh, onPort: port, onDevs: devs, underHome: under, transparent: trans, blueGrey: blueGrey, switchOnOk: switchOnOk }));
+      else window.localStorage.setItem(CACHE, JSON.stringify({ list: fresh, onPort: port, onDevs: devs, underHome: under, transparent: trans, blueGrey: blueGrey, switchOnOk: switchOnOk, pressCloses: pressCloses }));
     } catch (e) {}
     if (same && /\bon\b/.test(document.body.className)) return;
     // Moved already: the focus stays on the same input where it is still there.
@@ -726,6 +769,8 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     clearTimeout(switchTimer);
     closing = false;
     moved = false;
+    stopDrawingAgain();
+    againDue = true;
     // The kept-alive window already has the most recent row and its icons.
     if (cat && cat.layout && cat.layout.inputBarPrevious) {
       list = [];
@@ -751,6 +796,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
           document.documentElement.classList.toggle('blue-grey', kept.blueGrey === true);
           isTransparent = kept.transparent === true;
           switchOnOk = kept.switchOnOk === true;
+          pressCloses = kept.pressCloses === true;
           focusOn();
           show();
         }
@@ -782,18 +828,45 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     return !!p.preload;
   }
   var idleUntilOpened = preloaded();
+  /*
+   * Each press, told to the server once the window is up for it. One that came
+   * as the page went or was loading again can bring up no window: the server
+   * launches it again, with the same number, until it hears (lib/barpress.js).
+   */
+  var seenPress = 0, tellPress = 0;
+  var GOING_MS = 1000;
+  function tellSeen() {
+    if (!tellPress || document.hidden) return;
+    getJson(BASE + '/api/bar/seen?app=com.tvweb.inputbar&press=' + tellPress, function () {});
+    tellPress = 0;
+  }
+  function took(press) {
+    seenPress = tellPress = press;
+    tellSeen();
+  }
+  document.addEventListener('visibilitychange', tellSeen);
+  document.addEventListener('webkitvisibilitychange', tellSeen);
   // A relaunch while the bar is up is a further press that reached it that
-  // way rather than as a key: it moves on. One carrying a level is a Brightness
+  // way rather than as a key: it moves on, or closes the bar where the Inputs
+  // tab says so. One carrying a level is a Brightness
   // key's, which draws the level bar instead.
   document.addEventListener('webOSRelaunch', function (e) {
     var p = launchParamsNow(e);
     if (p.preload) return;
+    if (p.press) {
+      // The page has closed its window and is about to go: left for the next one.
+      if (closing && goneAt && Date.now() - goneAt < GOING_MS) return;
+      // Sent again: taken only where it brought up no window.
+      if (p.press === seenPress && !document.hidden) return;
+      took(p.press);
+    }
     var sys = window.webOSSystem || window.PalmSystem;
     try { if (sys && sys.activate) sys.activate(); } catch (err) {}
     if (p.glasshouse === 'switcher') { idleUntilOpened = false; return showSwitcher(); }
     if (switching) { clearSwitcher(); idleUntilOpened = true; }
     if (p.glasshouse === 'osd') { idleUntilOpened = false; return osdShow(p); }
     if (p.glasshouse === 'voice') { idleUntilOpened = false; return voiceShow(); }
+    if (p.pressCloses === true) pressCloses = true;
     // The Input key pressed while the level bar is up: the level bar goes, the input bar opens.
     clearTimeout(osdCloseTimer);
     if (osdOpen) {
@@ -804,10 +877,15 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
       idleUntilOpened = false;
       return start();
     }
-    if (idleUntilOpened || closing || document.hidden) { idleUntilOpened = false; start(); }
+    if (vOpen) return;
+    // Nothing drawn and nothing asked for: the level bar or the voice card is fading out.
+    var fading = waiting <= 0 && !/\bon\b/.test(document.body.className);
+    if (idleUntilOpened || closing || document.hidden || fading) { idleUntilOpened = false; start(); }
+    else if (pressCloses) close();
     else setFocus(focus + 1, true);
   });
   var firstParams = launchParamsNow(null);
+  if (firstParams.press) took(firstParams.press);
   if (firstParams.glasshouse === 'switcher') {
     idleUntilOpened = false;
     showSwitcher();
