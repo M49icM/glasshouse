@@ -180,7 +180,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
   // A press landing on another input switches to it this long after, as
   // LG's input bar does, unless another press moves on first.
   var SWITCH_MS = 1000;
-  var list = [], focus = 0, onPort = null, onDevs = null, underHome = false, isTransparent = false, switchOnOk = false, idle = null, switchTimer = null, closing = false;
+  var list = [], focus = 0, onPort = null, onDevs = null, underHome = false, isTransparent = false, switchOnOk = false, pressCloses = false, idle = null, switchTimer = null, closing = false;
 
   function $(id) { return document.getElementById(id); }
   function bodyClass(on) {
@@ -696,11 +696,12 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     document.documentElement.classList.toggle('blue-grey', blueGrey);
     var trans = !!(cat.layout && cat.layout.inputBarTransparent);
     switchOnOk = !!(cat.layout && cat.layout.inputBarSwitchOnOk);
+    pressCloses = !!(cat.layout && cat.layout.inputBarPressCloses);
     var same = JSON.stringify(fresh) === JSON.stringify(list) && port === onPort && JSON.stringify(devs) === JSON.stringify(onDevs) && under === underHome && trans === isTransparent;
     // Never persist a viewing destination or accept OK on a stale shortcut.
     try {
       if (previousEnabled) window.localStorage.removeItem(CACHE);
-      else window.localStorage.setItem(CACHE, JSON.stringify({ list: fresh, onPort: port, onDevs: devs, underHome: under, transparent: trans, blueGrey: blueGrey, switchOnOk: switchOnOk }));
+      else window.localStorage.setItem(CACHE, JSON.stringify({ list: fresh, onPort: port, onDevs: devs, underHome: under, transparent: trans, blueGrey: blueGrey, switchOnOk: switchOnOk, pressCloses: pressCloses }));
     } catch (e) {}
     if (same && /\bon\b/.test(document.body.className)) return;
     // Moved already: the focus stays on the same input where it is still there.
@@ -751,6 +752,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
           document.documentElement.classList.toggle('blue-grey', kept.blueGrey === true);
           isTransparent = kept.transparent === true;
           switchOnOk = kept.switchOnOk === true;
+          pressCloses = kept.pressCloses === true;
           focusOn();
           show();
         }
@@ -783,7 +785,8 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
   }
   var idleUntilOpened = preloaded();
   // A relaunch while the bar is up is a further press that reached it that
-  // way rather than as a key: it moves on. One carrying a level is a Brightness
+  // way rather than as a key: it moves on, or closes the bar where the Inputs
+  // tab says so. One carrying a level is a Brightness
   // key's, which draws the level bar instead.
   document.addEventListener('webOSRelaunch', function (e) {
     var p = launchParamsNow(e);
@@ -794,6 +797,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     if (switching) { clearSwitcher(); idleUntilOpened = true; }
     if (p.glasshouse === 'osd') { idleUntilOpened = false; return osdShow(p); }
     if (p.glasshouse === 'voice') { idleUntilOpened = false; return voiceShow(); }
+    if (p.pressCloses === true) pressCloses = true;
     // The Input key pressed while the level bar is up: the level bar goes, the input bar opens.
     clearTimeout(osdCloseTimer);
     if (osdOpen) {
@@ -805,6 +809,8 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
       return start();
     }
     if (idleUntilOpened || closing || document.hidden) { idleUntilOpened = false; start(); }
+    else if (vOpen) return;
+    else if (pressCloses) close();
     else setFocus(focus + 1, true);
   });
   var firstParams = launchParamsNow(null);
