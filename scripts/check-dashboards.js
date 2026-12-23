@@ -5528,13 +5528,13 @@ async function visitHomeInternetTv(browser, base, problems) {
   const leases = [], streams = [], outputs = {};
   let refuseOutput = false, holdOutput = false, finishOutput = null;
   let guidePreview = 'home', guideView = 'compact';
-  let favourites = true, previewInTile = false, livePreview = true, guideOverlay = false, iptvOpenLast = false, iptvBackPrevious = false, clockPosition = 'left';
+  let favourites = true, previewInTile = false, livePreview = true, guideOverlay = false, iptvOpenLast = false, iptvBackPrevious = false, iptvBlackSwitch = false, clockPosition = 'left';
   await page.route('**/api/home/**', route => {
     const url = new URL(route.request().url());
     const reply = body => route.fulfill({ json: body });
     if (url.pathname.endsWith('/catalogue')) return reply({ ok: true, layoutVersion: 1,
       layout: { search: !favourites, rows: ['iptv', 'app'], order: { app: [], dev: [], ch: [], iptv: [] }, sort: {}, hidden: { app: [], dev: [], ch: [], iptv: [] },
-        channels: [], hintSeen: true, searchHintSeen: true, livePreview, previewInTile, clockPosition, showClock: !tv[0].radio, guideOverlay, iptvOpenLast, iptvBackPrevious, guideView, guidePreview, previewSize: 'large', picture: true },
+        channels: [], hintSeen: true, searchHintSeen: true, livePreview, previewInTile, clockPosition, showClock: !tv[0].radio, guideOverlay, iptvOpenLast, iptvBackPrevious, iptvBlackSwitch, guideView, guidePreview, previewSize: 'large', picture: true },
       apps: [], devices: [], channels: [], iptv: favourites ? tv : [], iptvStatus: { count: favourites ? 2 : 0, lineup: 2, lineupRevision: 1, label: 'Home IPTV' },
       sources: { channels: 0, iptv: true }, order: { app: ['lg-home'], dev: [], ch: [], iptv: favourites ? ['p1:x1', 'p1:x2'] : [] } });
     if (url.pathname.endsWith('/search')) return reply({ ok: true, results: [] });
@@ -5995,10 +5995,22 @@ async function visitHomeInternetTv(browser, base, problems) {
     await page.goto(base + '/assets/home.html');
     await page.waitForSelector('.row[data-key="iptv"] .tile.focus');
     await key(13);
+    await page.locator('#pmsg.show', { hasText: 'Connecting to' }).waitFor({ timeout: 4000 });
     await playing();
     await leavePlayer();
     await page.waitForSelector('#stage:not(.playing):not(.guiding)', { timeout: 4000 });
     iptvBackPrevious = false;
+
+    // A black screen while a channel starts, where that is chosen.
+    iptvBlackSwitch = true;
+    await page.goto(base + '/assets/home.html');
+    await page.waitForSelector('.row[data-key="iptv"] .tile.focus');
+    started = streams.length;
+    await key(13);
+    if (!await waitUntil(page, () => streams.length > started)) fail('no channel started with the black screen chosen');
+    if (await page.locator('#pmsg').isVisible()) fail('Connecting to showed with the black screen chosen');
+    await playing();
+    iptvBlackSwitch = false;
   } finally {
     await page.close();
   }
@@ -6293,6 +6305,9 @@ async function visitIptvOpenLast(browser, base, problems) {
     await page.click('#iptv-back-previous');
     if (!await waitUntil(page, async () => await page.locator('#iptv-back-previous').textContent() === 'On')) fail('Back goes to the previous channel did not turn on');
     if (JSON.stringify(posts[1]) !== '{"iptvBackPrevious":true}') fail('sent ' + JSON.stringify(posts[1]));
+    await page.click('#iptv-black-switch');
+    if (!await waitUntil(page, async () => await page.locator('#iptv-black-switch').textContent() === 'On')) fail('Black screen while a channel starts did not turn on');
+    if (JSON.stringify(posts[2]) !== '{"iptvBlackSwitch":true}') fail('sent ' + JSON.stringify(posts[2]));
   } catch (e) {
     fail(e.message);
   }
