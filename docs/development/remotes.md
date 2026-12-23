@@ -236,7 +236,7 @@ Reported by the TV as `LGE MR21N` (measured). Has number keys. The list of keys 
 | Netflix (`netflix`) | documented |
 | Prime Video (`amazon`) | documented |
 | Disney+ (`disneyplus`) | documented |
-| Rakuten TV (`rakutentv`) | documented |
+| Rakuten TV (`rakutentv`) | measured |
 | Google Assistant (`googleassistant`) | documented |
 | Alexa (`alexa`) | documented |
 | Channel up (`channelup`) | measured |
@@ -256,7 +256,7 @@ List is printed on the button, with Guide in grey beside it: pressed it sends Li
 
 Where this comes from:
 
-* OLED65C17LB, webOS 6.5.3, 23 December 2026: the remote paired with the TV, reported by the TV as LGE MR21N in mrcu1.info and as remote_type, read from lginput2's button_type lines in /var/log/messages: List / Guide pressed (KEY_LIST) and held (KEY_GUIDE), Input (KEY_INPUT), Settings (KEY_SETTINGS), Home (KEY_HOME), channel up and down (KEY_CHANNELUP, KEY_CHANNELDOWN) and KEY_SCREEN_REMOTE
+* OLED65C17LB, webOS 6.5.3, 23 December 2026: the remote paired with the TV, reported by the TV as LGE MR21N in mrcu1.info and as remote_type, read from lginput2's button_type lines in /var/log/messages: List / Guide pressed (KEY_LIST) and held (KEY_GUIDE), Input (KEY_INPUT), Settings (KEY_SETTINGS), Home (KEY_HOME), channel up and down (KEY_CHANNELUP, KEY_CHANNELDOWN), Rakuten TV (KEY_RAKUTEN) and KEY_SCREEN_REMOTE
 * A photo of the same remote from its owner, 23 December 2026, shows every button: Power, the number keys, List with Guide beside it, the … button with AD/SAP beside it, volume, mute, channel up and down, Home, the microphone, Input, the wheel with OK, Back, Settings, the four colour keys, Netflix, Prime Video, Disney+, Rakuten TV, Google Assistant and Alexa
 
 ## Magic Remote MR20
