@@ -422,6 +422,7 @@ var KEYS = [
   // heldSymbol: a Magic Remote times these itself and, held, sends another key
   // in place of the button's own (an MR22N's Guide sends List, its Settings
   // LG's all settings key), so the filter never sees the button stay down.
+  // An MR21N sends the two the other way round: remotes.json's swappedHolds.
   { key: 'guide', lg: 'IR_KEY_GUIDE', log: 'KEY_GUIDE', symbol: 'WebOS.Key_webOS_TVGuide', title: 'Guide', heldSymbol: 'WebOS.Key_webOS_ProgramList' },
   { key: 'input', lg: 'IR_KEY_TV_VIDEO', symbol: 'WebOS.Key_webOS_InputSource', title: 'Input', heldSymbol: 'Qt.Key_Video' },
   { key: 'settings', lg: 'IR_KEY_MENU', symbol: 'WebOS.Key_webOS_Settings', title: 'Settings', heldSymbol: 'Qt.Key_Option' },
@@ -563,6 +564,8 @@ var messagesPath = MESSAGES_LOG;
 var reapplyDelayMs = 1000;
 // The LG remotes in use, as cb({ auto: catalogue entries (null for one not catalogued), detected: what lib/remotedetect found }).
 var detectRemotesFn = null;
+// The catalogue entry of the remote paired now, or null.
+var pairedRemoteFn = function () { return null; };
 
 function init(opts) {
   opts = opts || {};
@@ -652,6 +655,8 @@ function init(opts) {
   compositorRestartedFn = opts.compositorRestarted || function () {};
   messagesPath = opts.messagesPath || MESSAGES_LOG;
   detectRemotesFn = typeof opts.detectRemotes === 'function' ? opts.detectRemotes : null;
+  pairedRemoteFn = typeof opts.pairedRemote === 'function' ? opts.pairedRemote : function () { return null; };
+  lastPaired = null;
   if (typeof opts.reapplyDelayMs === 'number') reapplyDelayMs = opts.reapplyDelayMs;
   muteToastsMs = opts.muteToastsMs || 0;
   powerTimers.forEach(function (t) { clearTimeout(t); });
@@ -1380,6 +1385,26 @@ function filterSource() {
     '            if (sent === undefined || !holdIds.hasOwnProperty(codes[button])) continue;',
     '            if (!ids.hasOwnProperty(sent) && !holdIds.hasOwnProperty(sent)) heldIds[sent] = holdIds[codes[button]];',
     '        }',
+    '        // Buttons with a press and no hold set: what the remote sends for them held is kept from LG.',
+    '        var none = value.holdNone || [];',
+    '        for (var n = 0; n < none.length; n++) {',
+    '            var kept = sends[none[n]];',
+    '            if (kept !== undefined && !ids.hasOwnProperty(kept) && !holdIds.hasOwnProperty(kept)) heldIds[kept] = "";',
+    '        }',
+    '        // A remote that sends a button\'s own key when held, and the other when pressed.',
+    '        var swapped = value.swapped || [];',
+    '        for (var i = 0; i < swapped.length; i++) {',
+    '            var own = codes[swapped[i]], pressSends = sends[swapped[i]];',
+    '            if (own === undefined || pressSends === undefined) continue;',
+    '            delete heldIds[pressSends];',
+    '            // With the press set and no hold, the hold is None: LG gets neither.',
+    '            if (holdIds.hasOwnProperty(own)) heldIds[own] = holdIds[own];',
+    '            else if (ids.hasOwnProperty(own)) heldIds[own] = "";',
+    '            if (ids.hasOwnProperty(own)) ids[pressSends] = ids[own];',
+    '            delete holdIds[own];',
+    '            delete holdCodes[own];',
+    '            delete ids[own];',
+    '        }',
     '        glasshouseHeldIds = heldIds;',
     '        glasshouseHoldIds = holdIds;',
     '        glasshouseHoldCodes = holdCodes;',
@@ -1868,6 +1893,48 @@ function readChain(cb) {
   });
 }
 
+/*
+ * The buttons whose press and hold the paired remote sends the other way round
+ * (swappedHolds in remotes.json), out of those set here. A sent key set to
+ * something itself (List / Guide) keeps that, and its button is then left as
+ * the TV reports it.
+ */
+function swappedButtons(map, holds) {
+  var remote = pairedRemoteFn();
+  // A press set to do nothing is '', and is set.
+  function isSet(name) { return map[name] !== undefined || !!holds[name]; }
+  return ((remote && remote.swappedHolds) || []).filter(function (name) {
+    var def = KEYS.filter(function (k) { return k.key === name; })[0];
+    if (!def || !def.heldSymbol || !isSet(name)) return false;
+    return !KEYS.some(function (k) { return k.symbol === def.heldSymbol && isSet(k.key); });
+  });
+}
+
+/*
+ * The buttons whose press is set and whose hold is None, where the key the
+ * remote sends for them held can be kept from LG: only on a remote whose list
+ * is complete and has no other button sending that key, as the MR25GA's Home
+ * Hub button sends what Input held is taken to.
+ */
+function noneHeldButtons(map, holds) {
+  var remote = pairedRemoteFn();
+  if (!remote || remote.complete !== true) return [];
+  return KEYS.filter(function (k) {
+    if (!k.heldSymbol || map[k.key] === undefined || holds[k.key]) return false;
+    return !KEYS.some(function (o) { return o.symbol === k.heldSymbol && remotes.hasKey(remote, o.key); });
+  }).map(function (k) { return k.key; });
+}
+
+// Whether the key is only what the paired remote sends for a press of a button
+// it swaps, so that the button's own row covers it. One already set stays.
+function coveredBySwap(k, map, holds) {
+  var remote = pairedRemoteFn();
+  if (map[k.key] !== undefined || holds[k.key]) return false;
+  return ((remote && remote.swappedHolds) || []).some(function (name) {
+    return KEYS.some(function (b) { return b.key === name && b.heldSymbol === k.symbol; });
+  });
+}
+
 // What each key does, for the filter. cb(ok).
 function writeKeys(map, cb, home, starting) {
   var configs = {};
@@ -1879,6 +1946,10 @@ function writeKeys(map, cb, home, starting) {
     value.holdCodes = {};
     holdNames.forEach(function (k) { if (handBackCode(k)) value.holdCodes[k] = handBackCode(k); });
   }
+  var swapped = swappedButtons(value.keys, holds);
+  if (swapped.length) value.swapped = swapped;
+  var holdNone = noneHeldButtons(value.keys, holds).filter(function (k) { return swapped.indexOf(k) === -1; });
+  if (holdNone.length) value.holdNone = holdNone;
   if (home) value.home = home;
   if (starting) value.starting = starting;
   var step = readStoredBrightnessStep();
@@ -1937,15 +2008,69 @@ function inEffect(map) {
 // Glasshouse Home, its playlists, or PicCap came or went: keys set to them follow.
 var lastHomeGuide = null;
 var lastHomeGuideApp = null;
+// The paired remote's id, '' for none known.
+var lastPaired = null;
 var lastPiccap = null;
 var lastAddons = null;
+/*
+ * Presses set on a key the paired remote has no button for, but sends for a
+ * button held (Home Hub, for an MR21N's Input held): [{ from, to }], to being
+ * the button whose hold it is. Only where that button has no hold of its own
+ * and can be given this one.
+ */
+function strayHolds(map, holds) {
+  var remote = pairedRemoteFn(), out = [];
+  if (!remote || remote.complete !== true) return out;
+  KEYS.forEach(function (b) {
+    if (!b.heldSymbol || holds[b.key] || !remotes.hasKey(remote, b.key) || (remote.swappedHolds || []).indexOf(b.key) !== -1) return;
+    if (!canHold(b, map[b.key])) return;
+    KEYS.forEach(function (k) {
+      if (k.symbol === b.heldSymbol && map[k.key] && !holds[k.key] && !usesHold(map[k.key]) && !remotes.hasKey(remote, k.key)) out.push({ from: k.key, to: b.key });
+    });
+  });
+  return out;
+}
+
+// Moves each of those to the hold it is, so that the Remote tab shows it there. cb(moved).
+function moveStrayHolds(cb) {
+  offeredKeys(function (onTv, kind) {
+    var map = readMap(), holds = readHolds();
+    var moves = onTv && kind === 'filter' ? strayHolds(map, holds) : [];
+    if (!moves.length) return cb(false);
+    moves.forEach(function (m) {
+      holds[m.to] = map[m.from];
+      delete map[m.from];
+    });
+    try {
+      writeMap(map, readHome(), readStarting(), undefined, undefined, undefined, undefined, undefined, undefined, holds);
+    } catch (e) {
+      console.log('remotekeys: could not move a hold to its button: ' + e.message);
+      return cb(false);
+    }
+    console.log('remotekeys: ' + moves.map(function (m) { return m.from + ' is ' + m.to + ' held on this remote'; }).join(', '));
+    cb(true);
+  });
+}
+
 function availabilityChanged() {
+  var remote = pairedRemoteFn(), paired = remote ? remote.id : '';
+  // Another remote was paired since the keys were written.
+  var remoteChanged = lastPaired !== null && paired !== lastPaired, first = lastPaired === null;
+  lastPaired = paired;
+  if ((first || remoteChanged) && lunaFn && strayHolds(readMap(), readHolds()).length) {
+    return moveStrayHolds(function (moved) { applyAvailability(moved || remoteChanged); });
+  }
+  applyAvailability(remoteChanged);
+}
+
+// remoteChanged: the keys are to be written again whatever else changed.
+function applyAvailability(remoteChanged) {
   var on = homeGuideOn(), app = on ? homeGuideAppFn() : '', pOn = piccapOn();
   // The add-on choices this TV can act on, as one string to compare.
   var addonSig = addonChoices().map(function (c) { return c.id; }).join(',');
   var addonsChanged = lastAddons !== null && addonSig !== lastAddons;
   lastAddons = addonSig;
-  if (on === lastHomeGuide && app === lastHomeGuideApp && pOn === lastPiccap && !addonsChanged) return;
+  if (on === lastHomeGuide && app === lastHomeGuideApp && pOn === lastPiccap && !addonsChanged && !remoteChanged) return;
   var firstGuide = lastHomeGuide === null && on !== lastHomeGuide;
   var guideChanged = on !== lastHomeGuide || app !== lastHomeGuideApp;
   lastHomeGuide = on;
@@ -1953,7 +2078,7 @@ function availabilityChanged() {
   lastPiccap = pOn;
   var ids = idsInUse();
   var setGuide = ids.indexOf(HOME_GUIDE) !== -1, setPiccap = ids.indexOf(PICCAP_TOGGLE) !== -1, setAddon = ids.some(isAddon);
-  if ((!setGuide && !setPiccap && !(setAddon && addonsChanged)) || !lunaFn) return;
+  if ((!setGuide && !setPiccap && !(setAddon && addonsChanged) && !(remoteChanged && ids.length)) || !lunaFn) return;
   // Home's app, for a guide that became available (webOS 4, Home off): put on the TV should it be missing.
   if (setGuide && on && guideChanged && homeGuideAppFn()) return homeGuidePrepareFn(function () { applyAny(said); });
   applyAny(said);
@@ -3582,7 +3707,7 @@ function describeKeys(keys, inChain, cb, snapshot, native) {
       titles[PICCAP_TOGGLE] = msg('srv.remoteKeys.piccap', 'Ambient light');
       var addons = addonChoices();
       switchers.concat(inputs, actionChoices(), loggedActionChoices(), mediaChoices(), captureChoices(), homeChoices(false), barChoices(false), addons).forEach(function (c) { titles[c.id] = c.title; });
-      var out = keys.map(function (k) {
+      var out = keys.filter(function (k) { return native || !coveredBySwap(k, map, holds); }).map(function (k) {
         // A key set to an add-on since removed or revoked is left to LG (inEffect), and shows so.
         var set = Object.prototype.hasOwnProperty.call(map, k.key) && !(isAddon(map[k.key]) && !titles[map[k.key]]);
         var id = set ? map[k.key] : null;
