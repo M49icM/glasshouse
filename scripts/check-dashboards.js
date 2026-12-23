@@ -5614,7 +5614,7 @@ async function visitHomeInternetTv(browser, base, problems) {
   const leases = [], streams = [], outputs = {};
   let refuseOutput = false, holdOutput = false, finishOutput = null;
   let guidePreview = 'home', guideView = 'compact';
-  let favourites = true, previewInTile = false, livePreview = true, guideOverlay = false, iptvOpenLast = false, iptvBackPrevious = false, iptvBlackSwitch = false, clockPosition = 'left';
+  let favourites = true, previewInTile = false, livePreview = true, guideOverlay = false, iptvOpenLast = false, iptvBackPrevious = false, iptvBlackSwitch = false, refuseStream = false, clockPosition = 'left';
   await page.route('**/api/home/**', route => {
     const url = new URL(route.request().url());
     const reply = body => route.fulfill({ json: body });
@@ -5638,6 +5638,7 @@ async function visitHomeInternetTv(browser, base, problems) {
     if (url.pathname.endsWith('/stream')) {
       const key = url.searchParams.get('key'), ts = outputs[key] === 'ts';
       streams.push(key); trace.push('request ' + key);
+      if (refuseStream) return reply({ ok: false, error: 'gone' });
       return reply({ ok: true, url: 'http://s.test/' + key + (ts ? '.ts' : '.m3u8'), format: ts ? 'ts' : 'hls', switchable: true });
     }
     if (url.pathname.endsWith('/output')) {
@@ -6096,6 +6097,18 @@ async function visitHomeInternetTv(browser, base, problems) {
     if (!await waitUntil(page, () => streams.length > started)) fail('no channel started with the black screen chosen');
     if (await page.locator('#pmsg').isVisible()) fail('Connecting to showed with the black screen chosen');
     await playing();
+    // Only the banner while a stream format is changed, and a channel that fails still says so.
+    if (/band/.test(await page.locator('#player').getAttribute('class'))) await key(461);
+    holdOutput = true;
+    finishOutput = null;
+    await otherFormat();
+    if (!await waitUntil(page, () => finishOutput)) fail('the format was not changed with the black screen chosen');
+    if (await page.locator('#pmsg').isVisible() || !await page.locator('#player.band').count()) fail('not the banner alone while the format changed');
+    refuseStream = true;
+    await finishOutput();
+    holdOutput = false;
+    await page.locator('#pmsg.show', { hasText: 'isn\u2019t playing' }).waitFor({ timeout: 4000 });
+    refuseStream = false;
     iptvBlackSwitch = false;
   } finally {
     await page.close();

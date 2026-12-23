@@ -1054,9 +1054,12 @@
       });
     }
 
-    // Left out where the screen is to stay black until the picture (layout.iptvBlackSwitch).
+    // The band alone where the screen is to stay black until the picture (layout.iptvBlackSwitch).
     function renderConnecting(name, detail) {
-      if (h.layout() && h.layout().iptvBlackSwitch) return renderPmsg();
+      if (h.layout() && h.layout().iptvBlackSwitch) {
+        renderPmsg();
+        return showBand();
+      }
       renderPmsg(t('home.tv.connecting', 'Connecting to {name}', { name: name }), detail);
     }
 
@@ -1961,7 +1964,8 @@
       var it = playerChannel(), cu = player.catchup;
       if (lockedNow(it)) return lockedChannel(it, function () { startCatchup(offset); });
       player.failed = false;
-      renderConnecting(cu.prog.title);
+      // Always said: an archive that never answers gives no error to show later.
+      renderPmsg(t('home.tv.connecting', 'Connecting to {name}', { name: cu.prog.title }));
       clearInterval(cu.tick);
       // The time played, on the band while it shows.
       cu.tick = setInterval(function () {
