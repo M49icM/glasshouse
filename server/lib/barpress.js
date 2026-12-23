@@ -1,7 +1,7 @@
 'use strict';
 /*
- * lib/barpress.js - a remote key's press for Glasshouse Bar or the Home
- * Assistant bar, sent again where the bar's page never had it
+ * lib/barpress.js - a remote key's press for one of the bars, sent again where
+ * the bar's page never had it
  *
  * Each bar's app closes for real after use and is preloaded again a moment
  * later (lib/homebar.js, lib/habar.js). A press while that page was still
@@ -40,6 +40,9 @@
 var monotonicMs = require('./util').monotonicMs;
 
 var APPS = { 'com.tvweb.homebar': true, 'com.tvweb.habar': true, 'com.tvweb.settingsbar': true };
+// The input bar's app also draws levels and the voice card, so only its presses
+// are followed: whether it is on screen, or was dropped by the TV, is not known.
+var INPUT_BAR = 'com.tvweb.inputbar';
 // After the press: about when a page preloaded after a close is loading, and
 // past it. A press later than that would surprise.
 var RETRY_AT_MS = [700, 1500, 2500];
@@ -83,7 +86,7 @@ function init(opts) {
 }
 
 function own(map, app) { return Object.prototype.hasOwnProperty.call(map, app); }
-function valid(app, n) { return own(APPS, app) && typeof n === 'number' && n > 0; }
+function valid(app, n) { return (own(APPS, app) || app === INPUT_BAR) && typeof n === 'number' && n > 0; }
 
 function launch(app, n) {
   if (lunaFn) lunaFn('com.webos.applicationManager/launch', { id: app, params: { glasshouse: 'bar', press: n } }, function () {});
@@ -112,11 +115,23 @@ function clearOtherShown(app) {
   });
 }
 
+// A press for another bar: neither one on screen nor one still to come is opened again.
+function replacedBy(app) {
+  clearOtherShown(app);
+  Object.keys(pending).forEach(function (other) {
+    if (other === app) return;
+    clearTimeout(pending[other].timer);
+    delete pending[other];
+  });
+}
+
 // The key filter launched app for press number n. A later press takes its place.
 function pressed(app, n) {
+  // The app switcher in the input bar's window: no number, and nothing to send again.
+  if (app === INPUT_BAR && n === 0) { replacedBy(app); return true; }
   if (!valid(app, n)) return false;
   // Opening another bar replaces whichever one was on screen: its exit is expected.
-  clearOtherShown(app);
+  replacedBy(app);
   used[app] = true;
   // Someone is using the bars: none waits longer than usual.
   drops = {};
@@ -134,7 +149,7 @@ function seen(app, n) {
   clearOtherShown(app);
   used[app] = true;
   taken[app] = n;
-  if (closedOn[app] !== n) shown[app] = { press: n, at: monotonicMs(), under: foregroundFn() };
+  if (app !== INPUT_BAR && closedOn[app] !== n) shown[app] = { press: n, at: monotonicMs(), under: foregroundFn() };
   var p = own(pending, app) ? pending[app] : null;
   if (!p || p.press !== n) return false;
   clearTimeout(p.timer);

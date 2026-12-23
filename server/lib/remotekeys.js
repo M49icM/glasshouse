@@ -485,6 +485,8 @@ var haVoiceChangedFn = function (on) { return on; }; // told whether a key is se
 // Installs or removes the input bar's app, (action, cb) as tvweb.js's tvApp;
 // null where this server cannot.
 var barAppFn = null;
+// Whether a further press closes the input bar, as the Inputs tab sets it.
+var inputBarPressClosesFn = function () { return false; };
 // Whether this TV is offered the input bar (lib/inputbar.js allowed).
 var barAllowedFn = function () { return false; };
 /*
@@ -598,6 +600,7 @@ function init(opts) {
   surfaceToneFn = typeof opts.surfaceTone === 'function' ? opts.surfaceTone : function () { return 'graphite'; };
   barAppFn = typeof opts.inputBarApp === 'function' ? opts.inputBarApp : null;
   barAllowedFn = typeof opts.inputBarAllowed === 'function' ? opts.inputBarAllowed : function () { return false; };
+  inputBarPressClosesFn = typeof opts.inputBarPressCloses === 'function' ? opts.inputBarPressCloses : function () { return false; };
   homeBarAppFn = typeof opts.homeBarApp === 'function' ? opts.homeBarApp : null;
   homeBarAllowedFn = typeof opts.homeBarAllowed === 'function' ? opts.homeBarAllowed : function () { return false; };
   homeBarKeySetFn = typeof opts.onHomeBarKey === 'function' ? opts.onHomeBarKey : null;
@@ -1150,6 +1153,21 @@ function surfaceToneChanged() {
   });
 }
 
+/*
+ * Whether a further press closes the input bar changed: the filter hands it to
+ * the bar the other way from now on. Only where a key opens the bar, and not on
+ * webOS 11, whose bar's page goes by the setting itself.
+ */
+function inputBarPressChanged() {
+  if (!lunaFn || !opensInputBar()) return;
+  hasNativeFilters(function (yes) {
+    if (yes) return;
+    writeKeys(readMap(), function (ok) {
+      if (!ok) console.log('remotekeys: the TV did not take what a further press does to the input bar');
+    }, readHome(), readStarting());
+  });
+}
+
 // The server follows HDR only while the dial or slim bar is chosen and dimming is on.
 function followHdr() {
   levelBar.watchHdr(volumeDisplayOn() && readStoredVolume().hdrDim && readPictureFn ? readPictureFn : null);
@@ -1331,6 +1349,7 @@ function filterSource() {
     // Glasshouse Home has a Home Assistant tile in focus that steps: Channel
     // up and down set to Brightness go to Home instead, while it is in front.
     'var glasshouseHomeAdjust = false;',
+    'var glasshouseInputBarPressCloses = false;',
     'var glasshouseGuideApp = "";',
     'var glasshouseChannelCodes = {};',
     'var glasshousePiccapRun = 0;',
@@ -1411,6 +1430,7 @@ function filterSource() {
     '        glasshouseKeyIds = ids;',
     '        glasshouseCodes = codes;',
     '        glasshouseHomeAdjust = value.homeAdjust === true;',
+    '        glasshouseInputBarPressCloses = value.inputBarPressCloses === true;',
     '        glasshouseGuideApp = typeof value.guideApp === "string" ? value.guideApp : "";',
     '        glasshouseChannelCodes = {};',
     '        if (codes.channelup !== undefined) glasshouseChannelCodes[codes.channelup] = true;',
@@ -1427,6 +1447,14 @@ function filterSource() {
     '    }',
     '}',
     '',
+    // Numbered as the other bars' presses are (lib/barpress.js). The page is told
+    // whether a further one closes it, as that can come before it has read the setting.
+    'function glasshouseOpenInputBar() {',
+    '    var params = { "glasshouse": "bar", "press": ++glasshouseBarPress };',
+    '    if (glasshouseInputBarPressCloses) params.pressCloses = true;',
+    '    applicationManager.launch(' + JSON.stringify(INPUT_BAR) + ', JSON.stringify(params));',
+    '    glasshouseTellBarPress(' + JSON.stringify(INPUT_BAR) + ', glasshouseBarPress);',
+    '}',
     // Whether the input bar is the window in front, by the compositor's own
     // helpers as LG's appLaunch.js uses them on webOS 6. Where they are missing
     // the bar is opened again, and the page moves on at the relaunch instead.
@@ -1624,7 +1652,8 @@ function filterSource() {
     '}',
     // A bar's page loading again after a close loses a press made meanwhile,
     // though the launch is accepted: the server launches it again where the
-    // page does not say it had it (lib/barpress.js).
+    // page does not say it had it (lib/barpress.js). The input bar's press is
+    // told too, as it takes another bar's place.
     'function glasshouseTellBarPress(id, press) {',
     '    try {',
     '        var x = new XMLHttpRequest();',
@@ -1766,19 +1795,26 @@ function filterSource() {
     '            lunaCall.send("com.webos.service.tvpower", "/power/powerOff", JSON.stringify({ "reason": "remoteKey" }), function () {});',
     '        }',
     '    } else if (id === ' + JSON.stringify(appSwitcher.action) + ') {',
-    '        if (pressed && !autoRepeat) applicationManager.launch(' + JSON.stringify(INPUT_BAR) + ', JSON.stringify({ "glasshouse": "switcher" }));',
+    '        if (pressed && !autoRepeat) {',
+    '            applicationManager.launch(' + JSON.stringify(INPUT_BAR) + ', JSON.stringify({ "glasshouse": "switcher" }));',
+    '            glasshouseTellBarPress(' + JSON.stringify(INPUT_BAR) + ', 0);',
+    '        }',
     '    } else if (id === ' + JSON.stringify(INPUT_BAR) + ' && glasshouseBarInFront()) {',
     // Relaunching a window already on screen redraws it, which shows as a
     // flash, so a further press goes to the bar as Right (Linux KEY_RIGHT 106,
     // as LG's appLaunch.js names it), which moves it to the next input.
-    '        if (!autoRepeat) global.sendKeyToFocusWindow(Qt.Key_Right, pressed, 106);',
+    // Set to close it instead, the press is a relaunch, which the page closes
+    // at: as a key it could not be told from the Right button's.
+    '        if (!glasshouseInputBarPressCloses) { if (!autoRepeat) global.sendKeyToFocusWindow(Qt.Key_Right, pressed, 106); }',
+    '        else if (pressed && !autoRepeat) glasshouseOpenInputBar();',
     '    } else if (pressed && !autoRepeat && id) {',
     '        console.info("glasshouse keyfilter: key", key, "opens", id);',
     // Home opened as the Home key opens it, so Glasshouse Home opens as Home;
     // Glasshouse Bar carries a per-press sequence number so duplicate relaunches
     // can be dropped without swallowing rapid open/close toggles.
     '        var glasshouseBar = id === ' + JSON.stringify(HOME_BAR) + ' || id === ' + JSON.stringify(HA_BAR) + ' || id === ' + JSON.stringify(SETTINGS_BAR) + ';',
-    '        applicationManager.launch(id, id === ' + JSON.stringify(HOME_APP),
+    '        if (id === ' + JSON.stringify(INPUT_BAR) + ') glasshouseOpenInputBar();',
+    '        else applicationManager.launch(id, id === ' + JSON.stringify(HOME_APP),
     '            ? JSON.stringify({ "activateType": "home", "launchType": "homeKey" })',
     '            : (glasshouseBar ? JSON.stringify({ "glasshouse": "bar", "press": ++glasshouseBarPress }) : "{}"));',
     '        if (glasshouseBar || id === ' + JSON.stringify(INPUT_BAR) + ') glasshouseBarSpinnerShow(id);',
@@ -1966,6 +2002,7 @@ function writeKeys(map, cb, home, starting) {
   if (volumeDisplayOn()) value.volumeStyle = volumeStyle();
   if (!readStoredVolume().hdrDim) value.volumeHdrDim = false;
   if (blueGrey()) value.blueGrey = true;
+  if (inputBarPressClosesFn()) value.inputBarPressCloses = true;
   if (counterOn()) value.frameCounter = readStoredCounter();
   if (serverHolds()) value.serverHolds = true;
   if (Object.keys(value.keys).some(function (k) { return value.keys[k] === HA_VOICE; })) {
@@ -4421,6 +4458,7 @@ module.exports = {
   setFrameCounter: setFrameCounter,
   volumeDisplayOn: volumeDisplayOn,
   surfaceToneChanged: surfaceToneChanged,
+  inputBarPressChanged: inputBarPressChanged,
   speakerBarOn: speakerBarOn,
   speakerOverlayOn: speakerOverlayOn,
   speakerBarWanted: speakerBarWanted,
