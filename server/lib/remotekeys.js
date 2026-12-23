@@ -1422,8 +1422,14 @@ function filterSource() {
     '    }',
     '}',
     '',
-    // The page is told at each press, as one can come before it has read the setting.
-    'function glasshouseInputBarParams() { return glasshouseInputBarPressCloses ? JSON.stringify({ "pressCloses": true }) : "{}"; }',
+    // Numbered as the other bars' presses are (lib/barpress.js). The page is told
+    // whether a further one closes it, as that can come before it has read the setting.
+    'function glasshouseOpenInputBar() {',
+    '    var params = { "glasshouse": "bar", "press": ++glasshouseBarPress };',
+    '    if (glasshouseInputBarPressCloses) params.pressCloses = true;',
+    '    applicationManager.launch(' + JSON.stringify(INPUT_BAR) + ', JSON.stringify(params));',
+    '    glasshouseTellBarPress(' + JSON.stringify(INPUT_BAR) + ', glasshouseBarPress);',
+    '}',
     // Whether the input bar is the window in front, by the compositor's own
     // helpers as LG's appLaunch.js uses them on webOS 6. Where they are missing
     // the bar is opened again, and the page moves on at the relaunch instead.
@@ -1775,19 +1781,19 @@ function filterSource() {
     // Set to close it instead, the press is a relaunch, which the page closes
     // at: as a key it could not be told from the Right button's.
     '        if (!glasshouseInputBarPressCloses) { if (!autoRepeat) global.sendKeyToFocusWindow(Qt.Key_Right, pressed, 106); }',
-    '        else if (pressed && !autoRepeat) applicationManager.launch(id, glasshouseInputBarParams());',
+    '        else if (pressed && !autoRepeat) glasshouseOpenInputBar();',
     '    } else if (pressed && !autoRepeat && id) {',
     '        console.info("glasshouse keyfilter: key", key, "opens", id);',
     // Home opened as the Home key opens it, so Glasshouse Home opens as Home;
     // Glasshouse Bar carries a per-press sequence number so duplicate relaunches
     // can be dropped without swallowing rapid open/close toggles.
     '        var glasshouseBar = id === ' + JSON.stringify(HOME_BAR) + ' || id === ' + JSON.stringify(HA_BAR) + ' || id === ' + JSON.stringify(SETTINGS_BAR) + ';',
-    '        applicationManager.launch(id, id === ' + JSON.stringify(HOME_APP),
+    '        if (id === ' + JSON.stringify(INPUT_BAR) + ') glasshouseOpenInputBar();',
+    '        else applicationManager.launch(id, id === ' + JSON.stringify(HOME_APP),
     '            ? JSON.stringify({ "activateType": "home", "launchType": "homeKey" })',
-    '            : (glasshouseBar ? JSON.stringify({ "glasshouse": "bar", "press": ++glasshouseBarPress }) : id === ' + JSON.stringify(INPUT_BAR) + ' ? glasshouseInputBarParams() : "{}"));',
+    '            : (glasshouseBar ? JSON.stringify({ "glasshouse": "bar", "press": ++glasshouseBarPress }) : "{}"));',
     '        if (glasshouseBar || id === ' + JSON.stringify(INPUT_BAR) + ') glasshouseBarSpinnerShow(id);',
     '        if (glasshouseBar) glasshouseTellBarPress(id, glasshouseBarPress);',
-    '        else if (id === ' + JSON.stringify(INPUT_BAR) + ') glasshouseTellBarPress(id, 0);',
     '    }',
     '    return KeyPolicy.Accepted;',
     '}',

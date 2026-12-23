@@ -1422,8 +1422,13 @@ opens it like any app, except that while it is in front
 which shows as a flash. A relaunch that does reach the page moves it on too.
 With **Press again to close** on (`inputBarPressCloses` in `home.json`, given to
 the filter in `glasshouse.remoteKeys`), the filter relaunches the bar with
-`{ "pressCloses": true }` instead, and the page closes: as a key, the press could
+`"pressCloses": true` instead, and the page closes: as a key, the press could
 not be told from the remote's own Right.
+
+Each press has a number, as those of the other bars do, and the page tells the
+server of it once its window is up. One made 1.2 to 2.7 s after a close brought up
+no window 4 times in 16 on an OLED65C17LB (webOS 6.5.3), so `lib/barpress.js`
+launches one it does not hear of again.
 
 `lib/inputbar.js` keeps the app loaded, hidden, while a key opens it and the
 TV is on: launched with `{ "preload": "full" }` 5 s after the server starts,

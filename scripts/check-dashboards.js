@@ -734,11 +734,14 @@ async function visitInputBarPressCloses(browser, base, problems) {
     const name = 'Input bar, a further press ' + (closes ? 'closes' : 'moves on') + ': ';
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
     page.on('pageerror', e => problems.push(name + e.message));
-    await page.addInitScript(() => { window.close = () => { window.closeAsked = true; }; });
+    await page.addInitScript(() => { window.close = () => { window.closeAsked = true; };
+      Object.defineProperty(document, 'hidden', { get: () => window.noWindow === true }); });
+    const seen = [];
     await page.route('http://localhost:8080/**', route => {
       const url = new URL(route.request().url());
       if (url.pathname === '/assets/devicons.js') return route.continue({ url: base + '/assets/devicons.js' });
       if (url.pathname === '/api/home/now') return route.fulfill({ json: { kind: 'input', port: 2, devices: ['hdmi2'], behindHome: false } });
+      if (url.pathname === '/api/bar/seen') seen.push(url.searchParams.get('press'));
       if (url.pathname === '/api/home/catalogue') return route.fulfill({ json: { ok: true, layout: { inputBarPressCloses: closes }, order: { dev: ['hdmi1', 'hdmi2'] },
         devices: [{ id: 'hdmi1', name: 'HDMI 1', input: 'hdmi1', port: 1 }, { id: 'hdmi2', name: 'Mac', input: 'hdmi2', port: 2 }] } });
       return route.fulfill({ json: {} });
@@ -747,13 +750,25 @@ async function visitInputBarPressCloses(browser, base, problems) {
       await page.goto(base + '/assets/inputbar-app/index.html');
       await page.waitForFunction(() => localStorage.getItem('glasshouse.inputbar'));
       const before = await page.locator('.tile.focus').textContent();
-      const press = () => page.evaluate(() => document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: {} })));
-      await press();
+      const press = n => page.evaluate(n => document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: { glasshouse: 'bar', press: n } })), n);
+      const show = on => page.evaluate(on => { window.noWindow = !on; document.dispatchEvent(new Event('visibilitychange')); }, on);
+      // A press that brought up no window is not told of until one is there, and neither moves on nor closes when sent again.
+      await show(false);
+      await press(1);
+      await press(1);
+      if (seen.length) problems.push(name + 'a press with no window was told of');
+      await show(true);
+      await press(1);
+      await page.waitForTimeout(300);
+      if (JSON.stringify(seen) !== '["1"]') problems.push(name + 'told of ' + JSON.stringify(seen) + ', not of press 1 once');
+      if (await page.locator('.tile.focus').textContent() !== before || await page.evaluate(() => window.closeAsked)) problems.push(name + 'a press sent again was taken as another');
+      await press(2);
       if (closes) {
         await page.waitForFunction(() => window.closeAsked);
         if (await page.locator('.tile.focus').textContent() !== before) problems.push(name + 'it moved as well');
-        await press();
-        if (!await page.evaluate(() => document.body.classList.contains('on'))) problems.push(name + 'the press after that did not open it');
+        await press(3);
+        await page.waitForTimeout(100);
+        if (seen.indexOf('3') !== -1) problems.push(name + 'a press was taken by the page as it went');
       } else if (await page.locator('.tile.focus').textContent() === before) problems.push(name + 'it did not move');
     } finally {
       await page.close();
