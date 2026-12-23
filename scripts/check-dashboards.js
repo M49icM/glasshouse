@@ -750,6 +750,8 @@ async function visitInputBarPressCloses(browser, base, problems) {
     try {
       await page.goto(base + '/assets/inputbar-app/index.html');
       await page.waitForFunction(() => localStorage.getItem('glasshouse.inputbar'));
+      await page.evaluate(() => new MutationObserver(() => { if (/\bon again\b/.test(document.body.className)) window.drawnAgain = true; })
+        .observe(document.body, { attributes: true }));
       const before = await page.locator('.tile.focus').textContent();
       const press = n => page.evaluate(n => document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: { glasshouse: 'bar', press: n } })), n);
       const show = on => page.evaluate(on => { window.noWindow = !on; document.dispatchEvent(new Event('visibilitychange')); }, on);
@@ -764,8 +766,7 @@ async function visitInputBarPressCloses(browser, base, problems) {
       if (JSON.stringify(seen) !== '["1"]') problems.push(name + 'told of ' + JSON.stringify(seen) + ', not of press 1 once');
       if (await page.locator('.tile.focus').textContent() !== before || await page.evaluate(() => window.closeAsked)) problems.push(name + 'a press sent again was taken as another');
       // Drawn again once it should be up, for a window that did not come, and only for a moment.
-      await page.waitForSelector('body.on.again', { timeout: 2000 });
-      await page.waitForSelector('body.on:not(.again)', { timeout: 2000 });
+      await page.waitForFunction(() => window.drawnAgain && !document.body.classList.contains('again'), null, { timeout: 2000 });
       await press(2);
       if (closes) {
         await page.waitForFunction(() => window.closeAsked);
@@ -774,7 +775,29 @@ async function visitInputBarPressCloses(browser, base, problems) {
         await press(3);
         await page.waitForTimeout(100);
         if (seen.indexOf('3') !== -1) problems.push(name + 'a press was taken by the page as it went');
-      } else if (await page.locator('.tile.focus').textContent() === before) problems.push(name + 'it did not move');
+      } else {
+        if (await page.locator('.tile.focus').textContent() === before) problems.push(name + 'it did not move');
+        // The server hears that it closes before the input opens, so it is not opened again over the input.
+        await page.evaluate(() => {
+          window.PalmServiceBridge = function () {};
+          window.PalmServiceBridge.prototype.call = () => { window.launchedInput = true; };
+          document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 13, bubbles: true }));
+        });
+        if (!await page.evaluate(() => window.launchedInput)) problems.push(name + 'OK opened no input');
+        if (!await waitUntil(page, () => closed.length) || await page.evaluate(() => window.closeAsked)) problems.push(name + 'the server was not told of closing before the input opened');
+      }
+      // A press as the level bar fades out opens the bar.
+      await page.waitForFunction(() => window.closeAsked);
+      const up = await page.evaluate(() => {
+        const relaunch = detail => document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail }));
+        relaunch({ glasshouse: 'osd', level: 50 });
+        relaunch({ glasshouse: 'osd', level: 'none' });
+        const now = Date.now;
+        Date.now = () => now() + 2000;
+        relaunch({ glasshouse: 'bar', press: 9 });
+        return /\bon\b/.test(document.body.className);
+      });
+      if (!up) problems.push(name + 'a press as the level bar faded out was lost');
     } finally {
       await page.close();
     }

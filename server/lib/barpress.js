@@ -115,7 +115,7 @@ function clearOtherShown(app) {
   });
 }
 
-// A press for another bar: neither one on screen nor one still to come is opened again.
+// A press for app, or for the app switcher (''): no other bar, on screen or still to come, is opened again.
 function replacedBy(app) {
   clearOtherShown(app);
   Object.keys(pending).forEach(function (other) {
@@ -128,7 +128,7 @@ function replacedBy(app) {
 // The key filter launched app for press number n. A later press takes its place.
 function pressed(app, n) {
   // The app switcher in the input bar's window: no number, and nothing to send again.
-  if (app === INPUT_BAR && n === 0) { replacedBy(app); return true; }
+  if (app === INPUT_BAR && n === 0) { replacedBy(''); return true; }
   if (!valid(app, n)) return false;
   // Opening another bar replaces whichever one was on screen: its exit is expected.
   replacedBy(app);

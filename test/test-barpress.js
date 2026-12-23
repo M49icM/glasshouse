@@ -113,6 +113,10 @@ function reopening() {
                 barPress.exited('com.tvweb.settingsbar');
                 barPress.pressed('com.tvweb.settingsbar', 41);
                 barPress.pressed('com.tvweb.inputbar', 0);
+                // The switcher takes the input bar's own window too.
+                barPress.pressed('com.tvweb.inputbar', 39);
+                barPress.pressed('com.tvweb.inputbar', 0);
+                assert.strictEqual(barPress.waiting('com.tvweb.inputbar'), null);
               });
               after(3500, function () {
                 assert.deepEqual(launched, []);

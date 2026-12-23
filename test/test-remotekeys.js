@@ -1554,7 +1554,6 @@ step(function (next) {
 step(function (next) {
   rk.init({ luna: luna, inputNames: { hdmi1: 'HDMI 1', hdmi2: 'Apple TV' }, stateDir: stateDir, filtersDir: filtersDir,
     inputBarAllowed: function () { return bar.allowed; },
-    inputBarPressCloses: function () { return bar.closes; },
     inputBarApp: function (action, cb) {
       bar.calls.push(action);
       process.nextTick(function () { cb({ ok: action !== 'install' || bar.installs }); });
@@ -1736,7 +1735,6 @@ step(function (next) {
   rk.init({ luna: luna, inputNames: { hdmi1: 'HDMI 1', hdmi2: 'Apple TV' }, stateDir: stateDir, filtersDir: filtersDir,
     cecLog: function () { return log; },
     inputBarAllowed: function () { return bar.allowed; },
-    inputBarPressCloses: function () { return bar.closes; },
     inputBarApp: function (action, cb) { process.nextTick(function () { cb({ ok: true }); }); },
     onInputBarKey: function () {} });
   rk.setSpeakerVolumeBar(true, guard(function (on) {
@@ -1775,7 +1773,6 @@ step(function (next) {
         if (told.length === 3) pairedAgain();
       },
       inputBarAllowed: function () { return bar.allowed; },
-    inputBarPressCloses: function () { return bar.closes; },
       inputBarApp: function (action, cb) { process.nextTick(function () { cb({ ok: true }); }); },
       onInputBarKey: function () {} });
   }
@@ -1824,7 +1821,6 @@ step(function (next) {
     rk.init({ luna: luna, inputNames: { hdmi1: 'HDMI 1', hdmi2: 'Apple TV' }, stateDir: stateDir, filtersDir: filtersDir,
       starfishVolume: starfish, readPicture: function () { return picture; }, surfaceTone: function () { return tone; },
       inputBarAllowed: function () { return bar.allowed; },
-    inputBarPressCloses: function () { return bar.closes; },
       inputBarApp: function (action, cb) {
         bar.calls.push(action);
         process.nextTick(function () { cb({ ok: action !== 'install' || bar.installs }); });
@@ -1899,7 +1895,6 @@ step(function (next) {
   var init = function () {
     rk.init({ luna: luna, inputNames: { hdmi1: 'HDMI 1', hdmi2: 'Apple TV' }, stateDir: stateDir, filtersDir: filtersDir, starfishVolume: starfish,
       inputBarAllowed: function () { return bar.allowed; },
-    inputBarPressCloses: function () { return bar.closes; },
       inputBarApp: function (action, cb) {
         bar.calls.push(action);
         process.nextTick(function () { cb({ ok: action !== 'install' || bar.installs }); });

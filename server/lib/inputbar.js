@@ -31,6 +31,9 @@ var APP = 'com.tvweb.inputbar';
 // After a close. Short: a press 1.5 s after a close found it not yet loaded
 // again and took 1.1 s, and a hidden preload never gets in the way.
 var AFTER_CLOSE_MS = 300;
+// Where lib/barpress may open it again first: a preload arriving as an app
+// starts left it hidden on a B8 (webOS 4.4.3).
+var AFTER_CLOSED_BY_TV_MS = 1200;
 var AFTER_START_MS = 5000;
 var AFTER_SWITCH_ON_MS = 5000;
 // A launch refused this many times in a row (the app removed, say) stops the
@@ -78,8 +81,8 @@ function runningChanged(r) {
   var was = running;
   running = now;
   // Closed by the TV just as it showed: lib/barpress opens it again.
-  if (was === true && !now) barPress.exited(APP);
-  if (!now && was !== false) schedule(was ? barPress.reloadAfter(APP, AFTER_CLOSE_MS) : AFTER_CLOSE_MS);
+  var again = was === true && !now && barPress.exited(APP);
+  if (!now && was !== false) schedule(was ? barPress.reloadAfter(APP, again ? AFTER_CLOSED_BY_TV_MS : AFTER_CLOSE_MS) : AFTER_CLOSE_MS);
 }
 
 /*

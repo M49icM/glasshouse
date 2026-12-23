@@ -390,14 +390,15 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
   /*
    * On a C1 (webOS 6.5.3), about 1 opening in 20 brought up no window, though
    * the page was drawn and not hidden: the window came only with the next
-   * change on the page, as it closed. So the bar is drawn again once it should
-   * be up. Not sooner or for longer: a page drawn all the while its window
-   * was opening never got one.
+   * change on the page, as it closed. So the bar is activated and drawn again
+   * once it should be up. Not sooner or for longer: a page drawn all the while
+   * its window was opening never got one. Not a hidden page either: activating
+   * one would bring up a bar nobody opened.
    */
   var AGAIN_MS = [350, 800], AGAIN_FOR_MS = 40;
-  var againTimers = [];
+  var againTimers = [], againDue = false;
   function drawAgain() {
-    if (closing || !/\bon\b/.test(document.body.className)) return;
+    if (closing || document.hidden || !/\bon\b/.test(document.body.className)) return;
     var sys = window.webOSSystem || window.PalmSystem;
     try { if (sys && sys.activate) sys.activate(); } catch (e) {}
     document.body.classList.add('again');
@@ -406,6 +407,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
   function stopDrawingAgain() {
     againTimers.forEach(clearTimeout);
     againTimers = [];
+    againDue = false;
     document.body.classList.remove('again');
   }
   function stillThere() {
@@ -515,6 +517,10 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     var d = list[focus];
     if (!d || isSoleOn(d)) return close();
     clearTimeout(idle);
+    stopDrawingAgain();
+    // Before the switch: the TV can close the bar as the input opens, and the
+    // server would open it again over the input.
+    tellClosed();
     launchInput(d, close);
     // The switch happens on the TV whether or not the answer gets back here.
     setTimeout(close, 1200);
@@ -714,6 +720,11 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     $('tiles').className = '';
     if (!reuse) render();
     document.body.className = bodyClass(true);
+    // From the first time it is drawn, which can wait for the server.
+    if (againDue) {
+      againDue = false;
+      againTimers = AGAIN_MS.map(function (ms) { return setTimeout(drawAgain, ms); });
+    }
     stillThere();
   }
 
@@ -766,6 +777,8 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     clearTimeout(switchTimer);
     closing = false;
     moved = false;
+    stopDrawingAgain();
+    againDue = true;
     // The kept-alive window already has the most recent row and its icons.
     if (cat && cat.layout && cat.layout.inputBarPrevious) {
       list = [];
@@ -798,8 +811,6 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
       } catch (e) {}
     }
     stillThere();
-    stopDrawingAgain();
-    againTimers = AGAIN_MS.map(function (ms) { return setTimeout(drawAgain, ms); });
     now = null;
     cat = null;
     waiting = window.glasshouseDevIcon ? 2 : 3;
@@ -874,8 +885,10 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
       idleUntilOpened = false;
       return start();
     }
-    if (idleUntilOpened || closing || document.hidden) { idleUntilOpened = false; start(); }
-    else if (vOpen) return;
+    if (vOpen) return;
+    // Nothing drawn and nothing asked for: the level bar or the voice card is fading out.
+    var fading = waiting <= 0 && !/\bon\b/.test(document.body.className);
+    if (idleUntilOpened || closing || document.hidden || fading) { idleUntilOpened = false; start(); }
     else if (pressCloses) close();
     else setFocus(focus + 1, true);
   });
