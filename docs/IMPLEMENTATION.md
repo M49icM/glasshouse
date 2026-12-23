@@ -488,7 +488,9 @@ its own, `lib/iptv-worker.js` with its readers in `lib/iptv-parse.js`:
 - **The watchdog.** `tvwebctl watch` kills a child of the server still
   running node's binary seconds later, taking it for one stuck between fork
   and exec (node 0.12 on webOS 4). The workers run node on purpose, so it
-  passes over them, as over the remote's button reader.
+  passes over them, as over the remote's button reader. It looks every 5 s in a
+  server's first 5 minutes, when nearly all come, then every 30 s: the server
+  stands still until it is killed. A look costs a C1 (webOS 6.5.3) 0.09 s of CPU.
 
 Measured on a G3 (webOS 9.2.2, node 16) reading from this Mac's fake provider
 and from a real one:

@@ -21,6 +21,7 @@
  * Strict ES5: runs on node 0.12.
  */
 var fs = require('fs');
+var monotonicMs = require('./util').monotonicMs;
 
 // Where the images keep it: /usr/lib/nodejs on webOS 9, /usr/palm/nodejs on webOS 4.
 var PLACES = (process.env.TVWEB_PALMBUS || '/usr/lib/nodejs/palmbus.js:/usr/palm/nodejs/palmbus.js').split(':');
@@ -44,6 +45,50 @@ var activeSubs = [];
  * answer is dropped, and the process used one CPU tick in 30 s afterwards.
  */
 var keepOnTimeout = /^v0\./.test(process.version);
+
+/*
+ * A handle's sockets close as it is unregistered, but the binding goes on
+ * watching their numbers until libuv next lets it look, a millisecond or more
+ * later. Anything opened meanwhile takes one of those numbers, the lowest
+ * free, and if the loop watches it too, the binding's stop aborts the process
+ * (uv__io_stop, above): the server on an OLED65C17LB (webOS 6.5.3, node 8.12.0)
+ * did, and a test timing calls out beside other sockets did in 2 runs of 3,
+ * within 10 s, and never with the numbers held. So the numbers are taken at
+ * once by files the loop never watches, and given back a few turns of the loop
+ * later.
+ */
+var HOLD_TURNS = 5;
+var HOLD_TURN_MS = 20;
+
+function openFds() {
+  try { return fs.readdirSync('/proc/self/fd').map(Number); } catch (e) { return []; }
+}
+
+// Unlike listing the folder again, this opens nothing, so takes no number itself.
+function isOpen(fd) {
+  try { fs.readlinkSync('/proc/self/fd/' + fd); return true; } catch (e) { return false; }
+}
+
+function unregisterHeld(h) {
+  // The folder's own number is in the list, closed again by now.
+  var before = openFds().filter(isOpen);
+  try { h.unregister(); } catch (e) {}
+  var last = Math.max.apply(null, [-1].concat(before.filter(function (fd) { return !isOpen(fd); })));
+  var held = [];
+  try {
+    // Each open takes the lowest free number: up to the last one let go.
+    for (var fd = -1; fd < last;) {
+      fd = fs.openSync('/dev/null', 'r');
+      held.push(fd);
+    }
+  } catch (e) {}
+  if (!held.length) return;
+  var turns = 0;
+  (function turn() {
+    if (turns++ < HOLD_TURNS) return setTimeout(turn, HOLD_TURN_MS);
+    held.forEach(function (n) { try { fs.closeSync(n); } catch (e) {} });
+  })();
+}
 
 function load() {
   if (handle) return handle;
@@ -80,7 +125,7 @@ function retire(h) {
   inFlight = [];
   var subs = activeSubs;
   activeSubs = [];
-  try { h.unregister(); } catch (e) {}
+  unregisterHeld(h);
   waiting.forEach(function (f) {
     var err = /** @type {any} */ (new Error('the handle was renewed'));
     err.retry = true;
@@ -93,6 +138,19 @@ function retire(h) {
     }
   });
 }
+
+/*
+ * After the loop has stood still, its timers run before it reads its sockets,
+ * so a call's time was up with its answer waiting. The OLED65C17LB's server is
+ * busy for 2 s as it starts, and once stood still for 28 s on a stuck child
+ * (lib/children.js): each time calls were given up and the handle retired. So
+ * every wait ends with a moment more for the sockets, whether or not it ended
+ * late: at a start it can run out just as the loop moves again. A moment the
+ * loop stood still through, too, is given again.
+ */
+var LATE_MS = 100;
+var LAST_LOOK_MS = 250;
+var LAST_LOOKS = 3;
 
 function available() { return !!load(); }
 // Whether a handle may have been opened and can be retired, closing its sockets (lib/children).
@@ -127,7 +185,15 @@ function call(uri, payload, waitMs, cb) {
     return process.nextTick(function () { finish(e); });
   }
   inFlight.push(finish);
-  timer = setTimeout(function () {
+  var due = monotonicMs() + waitMs, looks = 0;
+  timer = setTimeout(function expired() {
+    var late = monotonicMs() - due > LATE_MS;
+    if (!looks || (late && looks < LAST_LOOKS)) {
+      looks++;
+      due = monotonicMs() + LAST_LOOK_MS;
+      timer = setTimeout(expired, LAST_LOOK_MS);
+      return;
+    }
     // The handle goes first, so a call made from this one's callback opens the new one.
     var at = inFlight.indexOf(finish);
     if (at !== -1) inFlight.splice(at, 1);

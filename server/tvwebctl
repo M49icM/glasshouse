@@ -40,6 +40,10 @@ cd / || exit 1
 # enough that a busy TV delaying a timer is never mistaken for a hang.
 STALE=${TVWEB_STALE:-90}
 CHECK=${TVWEB_CHECK:-30}
+# A child stuck before exec holds the server still until it is killed (see
+# stuck_children), and nearly all come soon after a start: looked for this often
+# in the first STARTUP seconds, rather than once a check.
+STUCK_CHECK=${TVWEB_STUCK_CHECK:-5}
 
 # In its first minutes a server has less slack: node 0.12 on a B8 (webOS 4) has
 # stalled mid-start, its child frozen between fork and exec and the server
@@ -226,6 +230,21 @@ free_stuck_children() {
   done
 }
 
+# The wait between two checks. The slices add up to CHECK.
+wait_check() {
+  waited=0
+  while [ "$waited" -lt "$CHECK" ]; do
+    age=$(( $(date +%s) - $(date -r "$PIDFILE" +%s 2>/dev/null || echo 0) ))
+    if [ $(( waited + STUCK_CHECK )) -ge "$CHECK" ] || [ "$age" -lt 0 ] || [ "$age" -ge "$STARTUP" ]; then
+      sleep $(( CHECK - waited ))
+      return
+    fi
+    sleep "$STUCK_CHECK"
+    waited=$(( waited + STUCK_CHECK ))
+    free_stuck_children "$(cat "$PIDFILE" 2>/dev/null)"
+  done
+}
+
 # LG's Home back in its place, where Glasshouse Home has it. home.json is left
 # as it is, so the server takes the place again when it next starts.
 # Under test/test-tvwebctl.js, TVWEB_RELEASE is run instead: the TV's release
@@ -320,7 +339,7 @@ watch_loop() {
   last=$(date +%s)
   stale=0
   while true; do
-    sleep "$CHECK"
+    wait_check
 
     # The watchdog is the only thing running on a schedule, so it keeps the
     # log trimmed too. Done before the liveness checks: a full filesystem is

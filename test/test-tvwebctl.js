@@ -43,6 +43,7 @@ env.TVWEB_BEAT = path.join(dir, 'tvweb.beat');
 env.TVWEB_RESTARTS = RESTARTS;
 env.TVWEB_NODE = process.execPath;
 env.TVWEB_CHECK = '2';
+env.TVWEB_STUCK_CHECK = '1';
 env.TVWEB_STALE = '4';
 env.TVWEB_STARTUP = '0';
 env.TVWEB_STARTUP_STALE = '4';
