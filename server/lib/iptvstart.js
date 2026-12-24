@@ -1,0 +1,200 @@
+/*
+ * lib/iptvstart.js - Start on Glasshouse IPTV: the TV opens Glasshouse IPTV
+ * when it is switched on, with Glasshouse Home off
+ *
+ * The TV starts on its last input, and an app can be one (lib/homeinput). The
+ * same input's app that opens Glasshouse Home opens Glasshouse IPTV here
+ * (open, asked for through home.js openFromInput).
+ *
+ * It is the last input only while the TV is off. Left as the last input while
+ * the TV is on, the TV would open it again each time an app closes, wherever
+ * an app that closes goes back to the last input (webOS 4, and Glasshouse Bar
+ * on any version), and it would open IPTV again. So the last physical input is
+ * put back once IPTV is open, or settleMs after the TV is on where something
+ * else opened. Where it could not be, an ask that comes as IPTV is left opens
+ * the last physical input instead.
+ *
+ * start.js, beside the input's page, names what the page opens by itself
+ * where the server does not answer in time: slow to start, stopped, or gone
+ * along with root.
+ *
+ * Strict ES5: runs on node 0.12.
+ */
+var fs = require('fs');
+var path = require('path');
+
+var LIVE_TV = 'com.webos.app.livetv';
+var IPTV_APP = 'com.tvweb.iptv';
+var SETTLE_MS = 30000;
+// An ask this soon after the last is the page still in front while IPTV opens.
+var OPENING_MS = 5000;
+// An input asking this soon after IPTV was in front was opened by the TV as IPTV closed.
+var LEFT_MS = 10000;
+// How often the TV is asked for its power state while the page asks in standby.
+var POWER_READ_MS = 10000;
+
+/** @type {typeof import('./homeinput') | null} */
+var input = null;
+var launchFn = function (id, params, cb) { cb({ ok: false }); };
+var wantedFn = function () { return false; };
+var installedFn = function (cb) { cb(null); };
+var readPowerFn = function (cb) { cb(null); };
+var pageDir = null;
+var settleMs = SETTLE_MS;
+var openingMs = OPENING_MS;
+var now = Date.now;
+
+var tvOn = true;           // on, the picture off or not; not in standby
+var powerReadAt = 0;
+var openedAt = 0;          // since the TV was last switched on, or 0
+var leftAt = 0;            // when IPTV was last left with the TV on
+var front = '';
+var timer = null;
+
+function fallbackApp() { return input.physicalApp() || LIVE_TV; }
+
+// What the input's page opens where the server does not answer, or no file with Start on Glasshouse IPTV off.
+function writePage() {
+  if (!pageDir) return;
+  var file = path.join(pageDir, 'start.js');
+  try {
+    if (!wantedFn()) {
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+      return;
+    }
+    if (!fs.existsSync(path.join(pageDir, 'index.html'))) return;
+    var text = 'window.glasshouseStart = ' + JSON.stringify({ fallback: fallbackApp() }) + ';\n';
+    var had = null;
+    try { had = fs.readFileSync(file, 'utf8'); } catch (e) { /* not written yet */ }
+    if (had === text) return;
+    fs.writeFileSync(file + '.new', text);
+    // Readable by the TV's web user whatever the umask.
+    fs.chmodSync(file + '.new', 420); // 0644
+    fs.renameSync(file + '.new', file);
+  } catch (e) { console.error('iptvstart: could not write ' + file + ': ' + e.message); }
+}
+
+function release() {
+  input.restoreLast(function (ok) {
+    if (!ok) console.error('iptvstart: the last input could not be put back');
+    // Switched off meanwhile.
+    if (!tvOn && wantedFn()) return input.keepLast(writePage);
+    writePage();
+  });
+}
+
+// The last physical input put back in a while, unless the input's page is still waiting in front.
+function settle() {
+  clearTimeout(timer);
+  timer = setTimeout(function () {
+    timer = null;
+    if (wantedFn() && tvOn && input.added() && front !== input.APP) release();
+  }, settleMs);
+  if (timer.unref) timer.unref();
+}
+
+// The input was added or taken away.
+function synced() {
+  writePage();
+  if (!wantedFn()) return;
+  if (tvOn) settle();
+  else input.keepLast(writePage);
+}
+
+// On or in standby. The picture switched off alone is neither: IPTV is still in front.
+function power(on) {
+  if (on === tvOn) return;
+  tvOn = on;
+  if (on) {
+    if (wantedFn()) settle();
+    return;
+  }
+  clearTimeout(timer);
+  timer = null;
+  openedAt = 0;
+  leftAt = 0;
+  // The last physical input is read on the way.
+  if (wantedFn() && input.added()) input.keepLast(writePage);
+}
+
+function foreground(id) {
+  if (front === IPTV_APP && id !== IPTV_APP && tvOn) leftAt = now();
+  front = id;
+}
+
+// With no physical input known none was put back, so every later ask can be the TV's own.
+function justLeft() {
+  return openedAt > 0 && (!input.physicalApp() || front === IPTV_APP || (leftAt > 0 && now() - leftAt < LEFT_MS));
+}
+
+// The TV's own answer, as a change of its power state can be missed.
+function askedInStandby(cb) {
+  if (powerReadAt && now() - powerReadAt < POWER_READ_MS) return cb({ ok: true, wait: true, asleep: true });
+  powerReadAt = now();
+  readPowerFn(function (on) {
+    if (on !== true) return cb({ ok: true, wait: true, asleep: true });
+    power(true);
+    open(cb);
+  });
+}
+
+// The input's page asks. cb({ ok, wait, asleep, opened }), as home.js openFromInput.
+function open(cb) {
+  // The TV can open its last input on the way into standby.
+  if (!tvOn) return askedInStandby(cb);
+  if (openedAt && now() - openedAt < openingMs) return cb({ ok: true, wait: true });
+  if (justLeft()) return openFallback('Glasshouse IPTV was just left', cb);
+  launchFn(IPTV_APP, null, function (r) {
+    if (!r || !r.ok) return refused(cb);
+    openedAt = now();
+    leftAt = 0;
+    console.log('iptvstart: opened Glasshouse IPTV');
+    release();
+    cb({ ok: true, opened: true });
+  });
+}
+
+// Tried again, unless the app is no longer on the TV.
+function refused(cb) {
+  installedFn(function (installed) {
+    if (installed === false) return openFallback('Glasshouse IPTV is not on the TV', cb);
+    cb({ ok: true, wait: true });
+  });
+}
+
+function openFallback(why, cb) {
+  var id = fallbackApp();
+  launchFn(id, null, function (r) {
+    if (!r || !r.ok) return cb({ ok: true, wait: true });
+    console.log('iptvstart: ' + why + '; opened ' + id);
+    release();
+    cb({ ok: true, opened: true });
+  });
+}
+
+/*
+ * opts.input: lib/homeinput; opts.launch(id, params, cb); opts.wanted():
+ * Start on Glasshouse IPTV is on and in use; opts.installed(cb): whether IPTV's
+ * app is on the TV, null where unknown; opts.readPower(cb): whether the TV is
+ * on, read now; opts.pageDir: the input's app on the TV.
+ */
+function init(opts) {
+  clearTimeout(timer);
+  timer = null;
+  input = opts.input;
+  launchFn = opts.launch;
+  wantedFn = opts.wanted;
+  installedFn = opts.installed;
+  readPowerFn = opts.readPower;
+  pageDir = opts.pageDir || null;
+  settleMs = typeof opts.settleMs === 'number' ? opts.settleMs : SETTLE_MS;
+  openingMs = typeof opts.openingMs === 'number' ? opts.openingMs : OPENING_MS;
+  now = opts.now || Date.now;
+  tvOn = true;
+  powerReadAt = 0;
+  openedAt = 0;
+  leftAt = 0;
+  front = '';
+}
+
+module.exports = { init: init, synced: synced, power: power, foreground: foreground, open: open };
