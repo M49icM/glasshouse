@@ -56,7 +56,9 @@ var now = Date.now;
 
 var tvOn = true;           // on, the picture off or not; not in standby
 var powerReadAt = 0;
+var readOff = false;       // whether that read said standby
 var openedAt = 0;          // since the TV was last switched on, or 0
+var seen = false;          // IPTV has been in front since
 var leftAt = 0;            // when IPTV was last left with the TV on
 var front = '';
 var pageShown = false;     // the input's page has been in front, so it is the last input
@@ -137,6 +139,7 @@ function power(on) {
 function foreground(id) {
   if (front === IPTV_APP && id !== IPTV_APP && tvOn) leftAt = now();
   front = id;
+  if (id === IPTV_APP && openedAt) seen = true;
   if (id === input.APP) pageShown = true;
   if (!tvOn || !wantedFn() || !id || id === input.APP) return;
   // At a switch-on something else can be in front for a moment first, so only IPTV or an app after the page.
@@ -155,17 +158,21 @@ function releaseAndCheck() {
   if (checkTimer.unref) checkTimer.unref();
 }
 
+// Not before IPTV was in front: it can be slow to open, and still be named there from before standby.
 // With no physical input known none was put back, so every later ask can be the TV's own.
 function justLeft() {
-  return openedAt > 0 && (!input.physicalApp() || front === IPTV_APP || (leftAt > 0 && now() - leftAt < LEFT_MS));
+  return openedAt > 0 && seen && (!input.physicalApp() || front === IPTV_APP || (leftAt > 0 && now() - leftAt < LEFT_MS));
 }
 
 // The TV's own answer, as a change of its power state can be missed.
 function askedInStandby(cb) {
-  if (powerReadAt && now() - powerReadAt < POWER_READ_MS) return cb({ ok: true, wait: true, asleep: true });
+  // With no answer from the TV the page keeps to its own time limit.
+  function wait() { cb(readOff ? { ok: true, wait: true, asleep: true } : { ok: true, wait: true }); }
+  if (powerReadAt && now() - powerReadAt < POWER_READ_MS) return wait();
   powerReadAt = now();
   readPowerFn(function (on) {
-    if (on !== true) return cb({ ok: true, wait: true, asleep: true });
+    readOff = on === false;
+    if (on !== true) return wait();
     power(true);
     open(cb);
   });
@@ -181,6 +188,7 @@ function open(cb, askedAt) {
   // Before the answer: the page can ask twice at once, as it loads and as it is shown.
   var before = openedAt;
   openedAt = now();
+  seen = false;
   leftAt = 0;
   launchFn(IPTV_APP, null, function (r) {
     if (!r || !r.ok) {
@@ -235,6 +243,8 @@ function init(opts) {
   now = opts.now || Date.now;
   tvOn = true;
   powerReadAt = 0;
+  readOff = false;
+  seen = false;
   openedAt = 0;
   leftAt = 0;
   front = '';

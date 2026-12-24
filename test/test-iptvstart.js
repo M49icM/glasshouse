@@ -168,6 +168,25 @@ function pageAfterTheLaunch(next) {
   });
 }
 
+// IPTV still named in front from before standby, and slow to come up again.
+function slowToOpen(next) {
+  start({ physical: '' });
+  front(IPTV);
+  power(false);
+  power(true);
+  open();
+  front(APP);
+  after(60, function () {
+    open();
+    assert.deepEqual(tv.launched, [IPTV, IPTV], 'asked for again, with nothing opened over it');
+    start({ on: false, reallyOn: null });
+    assert.deepEqual(open(), { ok: true, wait: true }, 'no answer about the power state is not standby');
+    assert.deepEqual(open(), { ok: true, wait: true });
+    console.log('  ✓ IPTV slow to open is not taken for left');
+    next();
+  });
+}
+
 function serverHeldUp(next) {
   start();
   front(LIVE);
@@ -217,7 +236,7 @@ function unknowns(next) {
 opensAndNeverAgain(function () {
   anotherAppFirst(function () {
     serverStarts(function () {
-      refused(function () { unknowns(function () { pageAfterTheLaunch(function () { serverHeldUp(function () { console.log('ALL test-iptvstart.js assertions passed!'); }); }); }); });
+      refused(function () { unknowns(function () { pageAfterTheLaunch(function () { serverHeldUp(function () { slowToOpen(function () { console.log('ALL test-iptvstart.js assertions passed!'); }); }); }); }); });
     });
   });
 });
