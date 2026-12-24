@@ -55,6 +55,7 @@ var lunaFn = null;
 var appFn = null;          // tvApp(action, cb) for assets/home-input-app
 var labelFn = function () { return 'Glasshouse Home'; };
 var keepFn = function () { return true; };
+var removeAppFn = function () { return false; };
 var markerFile = null;
 var busy = false;
 var queued = null;
@@ -233,6 +234,17 @@ function stillListed(fresh, cb) {
   }, freshWaitMs);
 }
 
+// An input just added can lose its name again without a word (the same C1), so it is looked at once more.
+function checkName() {
+  var t = setTimeout(function () {
+    if (!added()) return;
+    registered(function (listed, listedAs) {
+      if (listed && listedAs !== label() && added()) rename(function () {});
+    });
+  }, freshWaitMs);
+  if (t.unref) t.unref();
+}
+
 function addInput(cb) {
   ensureApp(function (installed, fresh) {
     if (!installed) return cb({ ok: false, error: 'the input\'s app could not be put on the TV' });
@@ -249,7 +261,10 @@ function addInput(cb) {
       var named = function () {
         stillListed(fresh, function (ok) {
           if (!ok) return then(false);
-          rename(function () { then(true); });
+          rename(function () {
+            then(true);
+            if (fresh) checkName();
+          });
         });
       };
       if (already && !fresh && listedAs === label()) return then(true);
@@ -273,14 +288,18 @@ function addInput(cb) {
 }
 
 function removeInput(cb) {
-  var hadMarker = added();
   restoreLast(function (restored) {
     if (!restored) console.error('homeinput: the last input could not be put back');
     registered(function (listed) {
       var then = function () {
         writeMarker(false);
-        // Never added: nothing of it to look for, at every start with it off.
-        if (!hadMarker && listed === false) return cb({ ok: true });
+        /*
+         * The app stays, without a tile, until Glasshouse is uninstalled: on
+         * an OLED65C17LB (webOS 6.5.3) removing it emptied the storage of the
+         * pages the server serves too, and Glasshouse IPTV forgot the channel
+         * last watched.
+         */
+        if (!removeAppFn()) return cb({ ok: true });
         app('status', function (st) {
           if (!st || !st.installed) return cb({ ok: true });
           app('remove', function () { cb({ ok: true }); });
@@ -328,7 +347,8 @@ function added() {
  * opts.luna: luna(uri, params, cb); opts.app: tvApp(action, cb) for
  * assets/home-input-app; opts.stateDir: where the marker is written, beside
  * the server, where tvwebctl looks for it; opts.keepOnAdd(): whether adding the
- * input makes it the last one at once.
+ * input makes it the last one at once; opts.removeApp(): whether taking it away
+ * removes its app too.
  */
 function init(opts) {
   opts = opts || {};
@@ -338,6 +358,7 @@ function init(opts) {
   freshWaitMs = typeof opts.freshWaitMs === 'number' ? opts.freshWaitMs : FRESH_WAIT_MS;
   labelFn = typeof opts.label === 'function' ? opts.label : function () { return 'Glasshouse Home'; };
   keepFn = typeof opts.keepOnAdd === 'function' ? opts.keepOnAdd : function () { return true; };
+  removeAppFn = typeof opts.removeApp === 'function' ? opts.removeApp : function () { return false; };
   markerFile = opts.stateDir ? path.join(opts.stateDir, 'home-input-on') : null;
   physical = markerFile ? readPhysical() : null;
   busy = false;

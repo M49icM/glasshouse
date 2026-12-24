@@ -121,7 +121,7 @@ step(function (next) {
         assert.ok(r.ok);
         assert.deepEqual([tv.last.lastSourceId, tv.last.lastSourceAppId], ['HDMI_1', 'com.webos.app.hdmi1'], 'the last physical input put back');
         assert.ok(!tv.devices.some(function (d) { return d.id === homeInput.DEVICE; }), 'the input taken away');
-        assert.strictEqual(tv.installed, false, 'and its app');
+        assert.strictEqual(tv.installed, true, 'its app left on the TV, as removing it empties the pages\' storage');
         assert.ok(!homeInput.added() && !fs.existsSync(marker), 'the marker too');
         console.log('  \u2713 kept the last input at standby, and taken away with the last physical input put back');
         next();
@@ -204,6 +204,18 @@ step(function (next) {
     assert.strictEqual(listed[0].label, 'Glasshouse Home');
     assert.strictEqual(tv.refuseNames, 0, 'named in the end');
     console.log('  \u2713 an input the TV drops after its app is installed is added again, and named once the TV takes the name');
+    next();
+  });
+});
+
+step(function (next) {
+  homeInput.init({ luna: luna, app: app, stateDir: dir, listWaitMs: 5, freshWaitMs: 5, removeApp: function () { return true; } });
+  // Switched off some time ago: only the app is left.
+  tv.installed = true;
+  homeInput.sync(false, function (r) {
+    assert.ok(r.ok);
+    assert.strictEqual(tv.installed, false);
+    console.log('  \u2713 an uninstall removes the app too, also with the input long gone');
     next();
   });
 });

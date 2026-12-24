@@ -107,7 +107,7 @@ html,body{height:100%;background:#000;overflow:hidden;cursor:none}
       later();
     };
     x.onerror = x.ontimeout = function () { later(); };
-    x.send('{}');
+    x.send(JSON.stringify({ at: Date.now() }));
   }
 
   function later(ms) {

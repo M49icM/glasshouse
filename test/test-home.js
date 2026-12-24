@@ -1937,9 +1937,8 @@ step('Start on Glasshouse Home adds Home as the last input, the input opens Home
               assert.deepEqual(tv.launched, ['com.webos.app.home'], 'Glasshouse Home opened, in LG\'s Home\'s place');
               home.disable(function (d) {
                 assert.ok(d.ok, d.error);
-                until(function () { return !tv.homeInput && tv.inputAppInstalled === false; }, 500, function () {
+                until(function () { return !tv.homeInput; }, 500, function () {
                   assert.strictEqual(tv.homeInput, null, 'switched off, Home is no longer an input');
-                  assert.strictEqual(tv.inputAppInstalled, false, 'and its app is gone');
                   assert.strictEqual(tv.lastInput.lastSourceAppId, 'com.webos.app.hdmi2', 'the last physical input is back');
                   assert.ok(!fs.existsSync(path.join(dir, 'home-input-on')));
                   start(null, { homeInputApp: inputApp, webosVersion: '11.2.0' });
