@@ -31,7 +31,10 @@
  * eim's setLastInput, which sets it without switching to it. Taken away, the
  * last input is put back to the last physical one eim kept beside it.
  *
- * Taken away whenever Glasshouse Home is switched off: on a B8 the view closes
+ * It opens Glasshouse IPTV instead with Glasshouse Home off and Start on
+ * Glasshouse IPTV on (lib/iptvstart).
+ *
+ * Taken away whenever Glasshouse Home is switched off otherwise: on a B8 the view closes
  * itself while switched off, and the TV opened the input again 2.5 s later,
  * over and over. The watchdog takes it away too (tvwebctl, release_home), so a
  * server that does not come back leaves the TV starting on its last input as
@@ -51,6 +54,7 @@ var EIM = 'com.webos.service.eim/';
 var lunaFn = null;
 var appFn = null;          // tvApp(action, cb) for assets/home-input-app
 var labelFn = function () { return 'Glasshouse Home'; };
+var keepFn = function () { return true; };
 var markerFile = null;
 var busy = false;
 var queued = null;
@@ -209,8 +213,9 @@ function addInput(cb) {
       var then = function (ok) {
         if (!ok) return cb({ ok: false, error: 'the TV would not take the input' });
         writeMarker(true);
+        if (!keepFn()) return cb({ ok: true });
         keepLast(function (kept) {
-          if (!kept) console.error('homeinput: the TV would not make Glasshouse Home its last input');
+          if (!kept) console.error('homeinput: the TV would not make ' + label() + ' its last input');
           cb({ ok: true });
         });
       };
@@ -226,7 +231,7 @@ function addInput(cb) {
             console.error('homeinput: eim took the input but does not list it' + (now === null ? ' (no answer)' : ''));
             return luna(EIM + 'deleteDevice', { appId: APP }, function () { then(false); });
           }
-          console.log('homeinput: Glasshouse Home added as an input');
+          console.log('homeinput: ' + label() + ' added as an input');
           rename(function () { then(true); });
         });
       });
@@ -250,7 +255,7 @@ function removeInput(cb) {
       };
       if (listed === false) return then();
       luna(EIM + 'deleteDevice', { appId: APP }, function () {
-        console.log('homeinput: Glasshouse Home taken away as an input');
+        console.log('homeinput: the input taken away');
         then();
       });
     });
@@ -278,6 +283,9 @@ function sync(on, cb) {
   });
 }
 
+// The app of the last physical input seen, or ''.
+function physicalApp() { return physical ? physical.app : ''; }
+
 // Whether the input was added (the marker), for the watchdog and the status.
 function added() {
   try { return !!markerFile && fs.existsSync(markerFile); } catch (e) { return false; }
@@ -286,7 +294,8 @@ function added() {
 /*
  * opts.luna: luna(uri, params, cb); opts.app: tvApp(action, cb) for
  * assets/home-input-app; opts.stateDir: where the marker is written, beside
- * the server, where tvwebctl looks for it.
+ * the server, where tvwebctl looks for it; opts.keepOnAdd(): whether adding the
+ * input makes it the last one at once.
  */
 function init(opts) {
   opts = opts || {};
@@ -294,6 +303,7 @@ function init(opts) {
   appFn = typeof opts.app === 'function' ? opts.app : null;
   listWaitMs = typeof opts.listWaitMs === 'number' ? opts.listWaitMs : LIST_WAIT_MS;
   labelFn = typeof opts.label === 'function' ? opts.label : function () { return 'Glasshouse Home'; };
+  keepFn = typeof opts.keepOnAdd === 'function' ? opts.keepOnAdd : function () { return true; };
   markerFile = opts.stateDir ? path.join(opts.stateDir, 'home-input-on') : null;
   physical = markerFile ? readPhysical() : null;
   busy = false;
@@ -304,6 +314,8 @@ module.exports = {
   init: init,
   sync: sync,
   keepLast: keepLast,
+  restoreLast: restoreLast,
+  physicalApp: physicalApp,
   isLast: isLast,
   added: added,
   APP: APP,
