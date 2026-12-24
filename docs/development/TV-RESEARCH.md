@@ -5948,6 +5948,9 @@ Start on Glasshouse Home (`lib/homeinput.js`, discussion #2255).
   installed and dropped it about 1 s later, in 1 of 3 tries. Added again, it
   stayed. `setDeviceInfo` answered `EIM.102` at first and was taken a few
   seconds later.
+- On the same C1, removing the input's app (`appInstallService/dev/remove`)
+  emptied the `localStorage` of `http://localhost:8080`, which Glasshouse's
+  other apps' pages use. Taking away only the input left it.
 - On the same C1, a launch from the input's page can be answered before the TV
   has brought that page to the front, and the page coming to the front makes it
   the last input. `setLastInput` sent as the launch was answered did not last in

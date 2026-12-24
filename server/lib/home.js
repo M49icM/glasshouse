@@ -4269,9 +4269,10 @@ function beforeRestart(cb) {
   });
 }
 
-function openFromInput(cb) {
+// asked: { at }, when the page asked.
+function openFromInput(cb, asked) {
   if (!homeInputWanted()) return cb({ ok: false, off: true });
-  if (startsOnIptv()) return iptvStart.open(cb);
+  if (startsOnIptv()) return iptvStart.open(cb, asked && asked.at);
   if (!isHomeInPlace()) return cb({ ok: true, wait: true });
   launch(isStandalone() ? HOME_APP : LG_HOME, null, function (r) {
     if (!r || !r.ok) return cb({ ok: true, wait: true });
@@ -6068,7 +6069,8 @@ function init(opts) {
     stateDir: opts.homeInputDir || stateDir,
     // Named after what it opens: the launcher in Glasshouse Home's place, if one is chosen.
     label: function () { return startsOnIptv() ? 'Glasshouse IPTV' : launcherTitleFn() || 'Glasshouse Home'; },
-    keepOnAdd: function () { return !startsOnIptv(); }
+    keepOnAdd: function () { return !startsOnIptv(); },
+    removeApp: function () { return removing; }
   });
   removing = false;
   iptvStart.init({

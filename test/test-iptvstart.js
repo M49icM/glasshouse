@@ -168,6 +168,17 @@ function pageAfterTheLaunch(next) {
   });
 }
 
+function serverHeldUp(next) {
+  start();
+  front(LIVE);
+  iptvStart.open(function (r) { assert.deepEqual(r, { ok: true, wait: true }); }, Date.now() - 60000);
+  assert.deepEqual(tv.launched, [], 'an ask the page gave up on opens nothing');
+  iptvStart.synced();
+  assert.strictEqual(tv.last, LIVE, 'an input added while something is watched is not left the last one');
+  console.log('  ✓ a server held up does not open IPTV over what the page opened');
+  next();
+}
+
 function refused(next) {
   start({ refuse: true });
   assert.deepEqual(open(), { ok: true, wait: true }, 'a refused launch is asked for again');
@@ -206,7 +217,7 @@ function unknowns(next) {
 opensAndNeverAgain(function () {
   anotherAppFirst(function () {
     serverStarts(function () {
-      refused(function () { unknowns(function () { pageAfterTheLaunch(function () { console.log('ALL test-iptvstart.js assertions passed!'); }); }); });
+      refused(function () { unknowns(function () { pageAfterTheLaunch(function () { serverHeldUp(function () { console.log('ALL test-iptvstart.js assertions passed!'); }); }); }); });
     });
   });
 });

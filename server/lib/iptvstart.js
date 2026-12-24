@@ -33,6 +33,12 @@ var CHECK_MS = 3000;
 var OPENING_MS = 5000;
 // An input asking this soon after IPTV was in front was opened by the TV as IPTV closed.
 var LEFT_MS = 10000;
+/*
+ * An ask older than this is one the page has given up on (after 2 s): a server
+ * held up for over a minute found them all waiting, and opened IPTV over what
+ * the page had opened itself.
+ */
+var STALE_MS = 3000;
 // How often the TV is asked for its power state while the page asks in standby.
 var POWER_READ_MS = 10000;
 
@@ -103,8 +109,11 @@ function settle() {
 function synced() {
   writePage();
   if (!wantedFn()) return;
-  if (tvOn) settle();
-  else input.keepLast(writePage);
+  if (!tvOn) return input.keepLast(writePage);
+  settle();
+  // Adding the input can have made it the last one.
+  pageShown = true;
+  if (front) foreground(front);
 }
 
 // On or in standby. The picture switched off alone is neither: IPTV is still in front.
@@ -162,8 +171,9 @@ function askedInStandby(cb) {
   });
 }
 
-// The input's page asks. cb({ ok, wait, asleep, opened }), as home.js openFromInput.
-function open(cb) {
+// The input's page asks, at askedAt by the TV's clock. cb({ ok, wait, asleep, opened }), as home.js openFromInput.
+function open(cb, askedAt) {
+  if (typeof askedAt === 'number' && now() - askedAt > STALE_MS) return cb({ ok: true, wait: true });
   // The TV can open its last input on the way into standby.
   if (!tvOn) return askedInStandby(cb);
   if (openedAt && now() - openedAt < openingMs) return cb({ ok: true, wait: true });
