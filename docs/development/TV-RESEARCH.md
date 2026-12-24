@@ -5944,6 +5944,14 @@ Start on Glasshouse Home (`lib/homeinput.js`, discussion #2255).
 - An input whose app closes itself is opened again by `last_input_handler`
   about 2.5 s later, over and over: the B8's view closed itself while
   Glasshouse Home was switched off.
+- On an OLED65C17LB (webOS 6.5.3), eim listed an input whose app had just been
+  installed and dropped it about 1 s later, in 1 of 3 tries. Added again, it
+  stayed. `setDeviceInfo` answered `EIM.102` at first and was taken a few
+  seconds later.
+- On the same C1, a launch from the input's page can be answered before the TV
+  has brought that page to the front, and the page coming to the front makes it
+  the last input. `setLastInput` sent as the launch was answered did not last in
+  at least 4 of 9 wakes; the new app coming to the front is the time to send it.
 - eim lists the input under the app's title, whatever `label` `addDevice`
   is given (it keeps the `description`). `setDeviceInfo` with `id` and
   `label` names it, as LG's own Edit inputs does, and leaves `modified`

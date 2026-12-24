@@ -48,7 +48,8 @@ function start(opts) {
     readPower: function (cb) { tv.powerReads++; cb(tv.reallyOn); },
     pageDir: dir,
     settleMs: 100,
-    openingMs: 50
+    openingMs: 50,
+    checkMs: 40
   });
   if (!tv.on) iptvStart.power(false);
 }
@@ -141,6 +142,32 @@ function serverStarts(next) {
   });
 }
 
+// As a C1 (webOS 6.5.3) did: the input's page comes to the front, and is the last input, after IPTV's launch is answered.
+function pageAfterTheLaunch(next) {
+  start({ on: false });
+  power(true);
+  open();
+  assert.deepEqual(open(), { ok: true, wait: true }, 'the page asking twice at once opens IPTV once');
+  front(APP);
+  tv.last = APP;
+  front(IPTV);
+  assert.strictEqual(tv.last, LIVE, 'put back as IPTV comes to the front');
+  tv.last = APP;
+  after(60, function () {
+    assert.strictEqual(tv.last, LIVE, 'and looked at again');
+    assert.deepEqual(tv.launched, [IPTV]);
+    start({ on: false });
+    power(true);
+    front(LIVE);
+    assert.strictEqual(tv.last, APP, 'another app in front first leaves the TV to open the input');
+    front(APP);
+    front('netflix');
+    assert.strictEqual(tv.last, LIVE, 'an app opened over the waiting page');
+    console.log('  ✓ the last input is the TV\'s own again whenever the page came to the front');
+    next();
+  });
+}
+
 function refused(next) {
   start({ refuse: true });
   assert.deepEqual(open(), { ok: true, wait: true }, 'a refused launch is asked for again');
@@ -179,7 +206,7 @@ function unknowns(next) {
 opensAndNeverAgain(function () {
   anotherAppFirst(function () {
     serverStarts(function () {
-      refused(function () { unknowns(function () { console.log('ALL test-iptvstart.js assertions passed!'); }); });
+      refused(function () { unknowns(function () { pageAfterTheLaunch(function () { console.log('ALL test-iptvstart.js assertions passed!'); }); }); });
     });
   });
 });

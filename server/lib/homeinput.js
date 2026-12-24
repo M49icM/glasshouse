@@ -118,10 +118,13 @@ function label() {
  * given; setDeviceInfo, which LG's own Edit inputs uses, names it. Named
  * after the launcher it opens, and renamed when that changes.
  */
-function rename(cb) {
+function rename(cb, tries) {
   var name = label();
+  tries = tries === undefined ? LIST_TRIES : tries;
   luna(EIM + 'setDeviceInfo', { id: DEVICE, label: name }, function (r) {
     if (r && r.returnValue) console.log('homeinput: the input is named ' + name);
+    // Refused for a moment after the input is added (EIM.102, a C1 on webOS 6.5.3).
+    else if (tries > 1) return setTimeout(function () { rename(cb, tries - 1); }, listWaitMs);
     else console.error('homeinput: the TV would not name the input ' + name);
     cb();
   });
@@ -178,10 +181,12 @@ function app(action, cb) {
 }
 
 // The app on the TV, installed where missing and its files refreshed where not.
+// cb(on the TV, whether it was installed just now).
 function ensureApp(cb) {
   app('status', function (st) {
-    app(st && st.installed ? 'refresh' : 'install', function (r) {
-      if (r.ok) return cb(true);
+    var there = !!(st && st.installed);
+    app(there ? 'refresh' : 'install', function (r) {
+      if (r.ok) return cb(true, !there || r.refreshed === true);
       app('status', function (now) { cb(!!(now && now.installed)); });
     });
   });
@@ -206,8 +211,30 @@ function listedSoon(cb, tries) {
   });
 }
 
+/*
+ * An app just installed can take its input with it: on an OLED65C17LB (webOS
+ * 6.5.3) eim listed the input and dropped it about 1 s later, 1 time in 3. So
+ * there it is looked for again after a while, and added again where it went.
+ * cb(ok).
+ */
+var FRESH_WAIT_MS = 3000;
+var freshWaitMs = FRESH_WAIT_MS;
+function stillListed(fresh, cb) {
+  if (!fresh) return cb(true);
+  setTimeout(function () {
+    registered(function (listed) {
+      if (listed !== false) return cb(true);
+      console.log('homeinput: the TV dropped the input as its app was installed; adding it again');
+      register(function (ok) {
+        if (!ok) return cb(false);
+        listedSoon(function (now) { cb(now === true); });
+      });
+    });
+  }, freshWaitMs);
+}
+
 function addInput(cb) {
-  ensureApp(function (installed) {
+  ensureApp(function (installed, fresh) {
     if (!installed) return cb({ ok: false, error: 'the input\'s app could not be put on the TV' });
     registered(function (already, listedAs) {
       var then = function (ok) {
@@ -219,8 +246,14 @@ function addInput(cb) {
           cb({ ok: true });
         });
       };
-      if (already && listedAs === label()) return then(true);
-      if (already) return rename(function () { then(true); });
+      var named = function () {
+        stillListed(fresh, function (ok) {
+          if (!ok) return then(false);
+          rename(function () { then(true); });
+        });
+      };
+      if (already && !fresh && listedAs === label()) return then(true);
+      if (already) return named();
       register(function (ok) {
         if (!ok) return then(false);
         listedSoon(function (now) {
@@ -232,7 +265,7 @@ function addInput(cb) {
             return luna(EIM + 'deleteDevice', { appId: APP }, function () { then(false); });
           }
           console.log('homeinput: ' + label() + ' added as an input');
-          rename(function () { then(true); });
+          named();
         });
       });
     });
@@ -302,6 +335,7 @@ function init(opts) {
   lunaFn = opts.luna || null;
   appFn = typeof opts.app === 'function' ? opts.app : null;
   listWaitMs = typeof opts.listWaitMs === 'number' ? opts.listWaitMs : LIST_WAIT_MS;
+  freshWaitMs = typeof opts.freshWaitMs === 'number' ? opts.freshWaitMs : FRESH_WAIT_MS;
   labelFn = typeof opts.label === 'function' ? opts.label : function () { return 'Glasshouse Home'; };
   keepFn = typeof opts.keepOnAdd === 'function' ? opts.keepOnAdd : function () { return true; };
   markerFile = opts.stateDir ? path.join(opts.stateDir, 'home-input-on') : null;

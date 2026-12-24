@@ -10,8 +10,10 @@
  * the TV is on, the TV would open it again each time an app closes, wherever
  * an app that closes goes back to the last input (webOS 4, and Glasshouse Bar
  * on any version), and it would open IPTV again. So the last physical input is
- * put back once IPTV is open, or settleMs after the TV is on where something
- * else opened. Where it could not be, an ask that comes as IPTV is left opens
+ * put back once IPTV is in front, or settleMs after the TV is on where
+ * something else opened. Not sooner: opening the input's app makes it the last
+ * input, and the TV brought its page to the front after the launch of IPTV
+ * was answered (a C1, webOS 6.5.3). Looked at again checkMs later. Where it could not be, an ask that comes as IPTV is left opens
  * the last physical input instead.
  *
  * start.js, beside the input's page, names what the page opens by itself
@@ -26,6 +28,7 @@ var path = require('path');
 var LIVE_TV = 'com.webos.app.livetv';
 var IPTV_APP = 'com.tvweb.iptv';
 var SETTLE_MS = 30000;
+var CHECK_MS = 3000;
 // An ask this soon after the last is the page still in front while IPTV opens.
 var OPENING_MS = 5000;
 // An input asking this soon after IPTV was in front was opened by the TV as IPTV closed.
@@ -42,6 +45,7 @@ var readPowerFn = function (cb) { cb(null); };
 var pageDir = null;
 var settleMs = SETTLE_MS;
 var openingMs = OPENING_MS;
+var checkMs = CHECK_MS;
 var now = Date.now;
 
 var tvOn = true;           // on, the picture off or not; not in standby
@@ -49,7 +53,9 @@ var powerReadAt = 0;
 var openedAt = 0;          // since the TV was last switched on, or 0
 var leftAt = 0;            // when IPTV was last left with the TV on
 var front = '';
+var pageShown = false;     // the input's page has been in front, so it is the last input
 var timer = null;
+var checkTimer = null;
 
 function fallbackApp() { return input.physicalApp() || LIVE_TV; }
 
@@ -111,6 +117,8 @@ function power(on) {
   }
   clearTimeout(timer);
   timer = null;
+  clearTimeout(checkTimer);
+  checkTimer = null;
   openedAt = 0;
   leftAt = 0;
   // The last physical input is read on the way.
@@ -120,6 +128,22 @@ function power(on) {
 function foreground(id) {
   if (front === IPTV_APP && id !== IPTV_APP && tvOn) leftAt = now();
   front = id;
+  if (id === input.APP) pageShown = true;
+  if (!tvOn || !wantedFn() || !id || id === input.APP) return;
+  // At a switch-on something else can be in front for a moment first, so only IPTV or an app after the page.
+  if (!pageShown && !(id === IPTV_APP && openedAt)) return;
+  pageShown = false;
+  releaseAndCheck();
+}
+
+function releaseAndCheck() {
+  release();
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(function () {
+    checkTimer = null;
+    if (tvOn && wantedFn() && front !== input.APP) release();
+  }, checkMs);
+  if (checkTimer.unref) checkTimer.unref();
 }
 
 // With no physical input known none was put back, so every later ask can be the TV's own.
@@ -144,12 +168,18 @@ function open(cb) {
   if (!tvOn) return askedInStandby(cb);
   if (openedAt && now() - openedAt < openingMs) return cb({ ok: true, wait: true });
   if (justLeft()) return openFallback('Glasshouse IPTV was just left', cb);
+  // Before the answer: the page can ask twice at once, as it loads and as it is shown.
+  var before = openedAt;
+  openedAt = now();
+  leftAt = 0;
   launchFn(IPTV_APP, null, function (r) {
-    if (!r || !r.ok) return refused(cb);
-    openedAt = now();
-    leftAt = 0;
+    if (!r || !r.ok) {
+      openedAt = before;
+      return refused(cb);
+    }
     console.log('iptvstart: opened Glasshouse IPTV');
-    release();
+    // Again as it comes to the front (foreground).
+    releaseAndCheck();
     cb({ ok: true, opened: true });
   });
 }
@@ -167,7 +197,7 @@ function openFallback(why, cb) {
   launchFn(id, null, function (r) {
     if (!r || !r.ok) return cb({ ok: true, wait: true });
     console.log('iptvstart: ' + why + '; opened ' + id);
-    release();
+    releaseAndCheck();
     cb({ ok: true, opened: true });
   });
 }
@@ -180,7 +210,9 @@ function openFallback(why, cb) {
  */
 function init(opts) {
   clearTimeout(timer);
-  timer = null;
+  clearTimeout(checkTimer);
+  timer = checkTimer = null;
+  pageShown = false;
   input = opts.input;
   launchFn = opts.launch;
   wantedFn = opts.wanted;
@@ -189,6 +221,7 @@ function init(opts) {
   pageDir = opts.pageDir || null;
   settleMs = typeof opts.settleMs === 'number' ? opts.settleMs : SETTLE_MS;
   openingMs = typeof opts.openingMs === 'number' ? opts.openingMs : OPENING_MS;
+  checkMs = typeof opts.checkMs === 'number' ? opts.checkMs : CHECK_MS;
   now = opts.now || Date.now;
   tvOn = true;
   powerReadAt = 0;
