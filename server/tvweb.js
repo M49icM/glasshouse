@@ -1047,6 +1047,7 @@ homebar.init({
   compat: function () { return compat.info('inputBar', compatTv(), 'Glasshouse Bar'); },
   on: barsWanted,
   byKey: remoteKeys.opensHomeBar,
+  homeToInput: function () { return !!(glasshouseHome && glasshouseHome.closesToLastInput()); },
   homeInFront: function () { return !!(glasshouseHome && glasshouseHome.viewInFront()); },
   lastCardApp: function () { return glasshouseHome ? glasshouseHome.lastCardApp() : ''; },
   barHome: function () { return glasshouseHome ? glasshouseHome.barHome() : ''; },
@@ -2198,6 +2199,8 @@ function startGlasshouseHome() {
     homeInputDir: __dirname,
     launcherChosen: function () { return !!(homeLauncher && homeLauncher.chosen()); },
     launcherTitle: function () { return homeLauncher ? homeLauncher.chosenTitle() : null; },
+    // What opens after an app closes: the setting is Glasshouse Bar's too, which keeps LG's value.
+    syncLastApp: homebar.syncLastApp,
     setHomeKey: remoteKeys.setHome,
     homeKeyApp: remoteKeys.homeApp,
     setStarting: remoteKeys.setStarting,
