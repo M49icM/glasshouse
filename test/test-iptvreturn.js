@@ -123,7 +123,7 @@ console.log('  ✓ an input sam opened by itself is told from one someone chose'
 var eim = { lastSourceId: 'HDMI_2', lastSourceAppId: 'com.webos.app.hdmi2', physicalLastSourceId: 'HDMI_2', physicalLastSourceAppId: 'com.webos.app.hdmi2' };
 var silent = 0, marker = log + '.marker', there = true;
 function tvInput(uri, p, cb) {
-  if (silent && silent--) return cb(null);
+  if (silent && silent--) return cb(silent % 2 ? { returnValue: false } : null);
   if (/setLastInput$/.test(uri)) { eim.lastSourceId = p.type; eim.lastSourceAppId = p.appId; return cb({ returnValue: true }); }
   cb(eim);
 }
@@ -161,7 +161,7 @@ soon(function () {
         ret.leaveLastInput();
         soon(function () {
           assert.strictEqual(eim.lastSourceAppId, IPTV, 'left to the input the TV starts on');
-          silent = 1;
+          silent = 2;
           ret.holdLastInput(IPTV, false, true);
           assert.strictEqual(eim.lastSourceAppId, IPTV);
           soon(function () {

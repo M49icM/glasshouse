@@ -176,9 +176,15 @@ function reach(app, hold) {
   if (busy || !lunaFn) return;
   if (held === hold) return hold ? undefined : released();
   busy = true;
-  setHeld(app, hold, generation, function (ok) {
+  var asked = generation;
+  setHeld(app, hold, asked, function (ok) {
     busy = false;
     held = ok ? hold : null;
+    // Left to lib/homeinput meanwhile (leaveLastInput).
+    if (asked !== generation && !wantHeld) {
+      held = null;
+      return released();
+    }
     if (wantHeld !== hold) return reach(app, wantHeld);
     if (hold) return;
     if (ok || --tries <= 0) return released();
@@ -188,7 +194,7 @@ function reach(app, hold) {
 
 function setHeld(app, hold, asked, done) {
   lunaFn(EIM + 'getLastInput', {}, function (last) {
-    if (!last || asked !== generation) return done(false);
+    if (!last || typeof last.lastSourceAppId !== 'string' || asked !== generation) return done(false);
     if ((last.lastSourceAppId === app) === hold) {
       mark(hold);
       return done(true);
@@ -199,6 +205,7 @@ function setHeld(app, hold, asked, done) {
     lunaFn(EIM + 'setLastInput', to, function (r) {
       var ok = !!(r && r.returnValue);
       if (ok && !hold) mark(false);
+      if (!ok && !hold) before = null;
       if (!ok) console.error('iptvreturn: the TV would not make ' + to.appId + ' its last input');
       done(ok);
     });

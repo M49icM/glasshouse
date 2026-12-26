@@ -4415,8 +4415,11 @@ var KEEP_INPUT_MS = 3000;
 function beforeRestart(cb) {
   var done = false;
   function finish() { if (!done) { done = true; cb(); } }
-  if (!homeInputWanted() || !homeInput.added()) return finish();
   var timer = setTimeout(finish, KEEP_INPUT_MS);
+  if (!homeInputWanted() || !homeInput.added()) {
+    return iptvReturn.releaseLastInput(IPTV_APP, function () { clearTimeout(timer); finish(); });
+  }
+  iptvReturn.leaveLastInput();
   if (startsOnIptv()) iptvStart.restarting();
   homeInput.keepLast(function (kept) {
     clearTimeout(timer);

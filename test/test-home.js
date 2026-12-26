@@ -3908,6 +3908,10 @@ step('Glasshouse IPTV is the last input only while an app opened over its channe
     function () { assert.strictEqual(last(), 'com.tvweb.homeinput'); try { fs.unlinkSync(path.join(dir, 'home-input-on')); } catch (e) {} },
     function () { begin({ enabled: false }); openOver(); },
     function () { assert.strictEqual(last(), IPTV); },
+    function () { home.beforeRestart(function () { assert.strictEqual(last(), 'com.webos.app.hdmi2', 'put back before the TV restarts'); launches = ['restart']; }); },
+    function () { assert.deepEqual(launches, ['restart']); },
+    function () { begin({ enabled: false }); openOver(); },
+    function () { assert.strictEqual(last(), IPTV); },
     function () { home.uninstall(function (r) { assert.ok(r.ok, r.error); }); },
     function () { assert.strictEqual(last(), 'com.webos.app.hdmi2', 'put back as Glasshouse is uninstalled'); }
   ]);

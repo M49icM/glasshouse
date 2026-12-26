@@ -270,9 +270,10 @@ release_home_input() {
     *"\"lastSourceAppId\": \"$HOME_INPUT_APP\""*|*"\"lastSourceAppId\":\"$HOME_INPUT_APP\""*|\
     *"\"lastSourceAppId\": \"$IPTV_APP\""*|*"\"lastSourceAppId\":\"$IPTV_APP\""*)
       [ -n "$phys_id" ] && [ -n "$phys_app" ] &&
-        $ls_send -n 1 luna://com.webos.service.eim/setLastInput "{\"type\":\"$phys_id\",\"appId\":\"$phys_app\"}" >/dev/null 2>&1 ;;
+        $ls_send -n 1 luna://com.webos.service.eim/setLastInput "{\"type\":\"$phys_id\",\"appId\":\"$phys_app\"}" >/dev/null 2>&1 &&
+        rm -f "$iptv_marker" ;;
+    *lastSourceAppId*) rm -f "$iptv_marker" ;;
   esac
-  rm -f "$iptv_marker"
   [ -f "$marker" ] || return 0
   $ls_send -n 1 luna://com.webos.service.eim/deleteDevice "{\"appId\":\"$HOME_INPUT_APP\"}" >/dev/null 2>&1 && rm -f "$marker"
   [ "$1" = front ] && [ -n "$phys_app" ] || return 0
