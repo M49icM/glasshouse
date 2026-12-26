@@ -3658,16 +3658,14 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
         return luna.apply(null, arguments);
       },
       now: function () { return clock; },
+      iptvReopenMs: 5,
       closesToInput: function () { return goesBack; },
-      iptv: { lastOnScreen: function () { return on; }, front: function () {}, revision: function () { return 1; } }
+      iptv: { lastOnScreen: function () { return on; } }
     });
   }
   begin('6.5.3');
   assert.deepEqual(closeOver().map(function (p) { return [p.id, p.params]; }),
     [['com.tvweb.iptv', { glasshouse: 'play', pl: 'p1', key: 'c7' }]], 'opened as the app closes');
-  assert.strictEqual(home.beat({ iptvApp: true, iptv: true }).covered, false, 'still running behind the app, it is not told to close as it comes back');
-  clock += 3000;
-  assert.strictEqual(home.beat({ iptvApp: true, iptv: true }).covered, true, 'but is once it has not come to the front');
   closesFirst = true;
   assert.deepEqual(closeOver().length, 1, 'and where Glasshouse IPTV closes before the app is in front');
   closesFirst = false;
@@ -3703,9 +3701,35 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
   goesBack = false;
   assert.deepEqual(closeOver(), [], 'not where an app does not close to the last input');
   goesBack = true;
+  // The server started with the channel already on.
+  begin('6.5.3');
+  foreground('com.tvweb.iptv');
+  on = { id: 'p1:c7', stoppedAgo: 0 };
+  launches = [];
+  ['launch', 'foreground', 'close'].forEach(function (ev) { life({ appId: 'netflix', event: ev }); });
+  assert.strictEqual(launches.length, 1, 'with no event of Glasshouse IPTV seen before');
   begin('10.3.0');
   assert.deepEqual(closeOver(), [], 'not where it has not been tried');
-  done();
+  // Still running behind the app, Glasshouse IPTV closes itself as it is opened again (a C1, webOS 6.5.3).
+  begin('6.5.3');
+  closeOver();
+  life({ appId: 'com.tvweb.iptv', event: 'launch' });
+  life({ appId: 'com.tvweb.iptv', event: 'close' });
+  life({ appId: 'com.tvweb.iptv', event: 'foreground' });
+  until(function () { return launches.length > 1; }, 500, function () {
+    assert.deepEqual(launches.map(function (p) { return p.params.key; }), ['c7', 'c7'], 'opened once more');
+    closeOver();
+    life({ appId: 'com.tvweb.iptv', event: 'launch' });
+    life({ appId: 'com.tvweb.iptv', event: 'foreground' });
+    life({ appId: 'com.tvweb.iptv', event: 'close' });
+    closeOver();
+    life({ appId: 'com.tvweb.iptv', event: 'close' });
+    life({ appId: 'com.tvweb.iptv', event: 'launch' });
+    wait(20, function () {
+      assert.strictEqual(launches.length, 1, 'not where its viewer closed it, nor where it had closed before the launch');
+      done();
+    });
+  });
 });
 
 /*
