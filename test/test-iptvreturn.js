@@ -60,14 +60,14 @@ ret.foreground(HOME);
 on = { id: 'p1:c7', stoppedAgo: 60000 };
 ret.foreground('youtube', 400);
 assert.deepEqual(ret.closed('youtube'), BACK);
-[[240000, BACK], [360000, null]].forEach(function (c) {
+[[50000, BACK], [70000, null]].forEach(function (c) {
   start();
   watch(IPTV);
   ret.foreground(HOME);
   on = { id: 'p1:c7', stoppedAgo: c[0] };
   time += c[0];
   ret.foreground('youtube', 400);
-  assert.deepEqual(ret.closed('youtube'), c[1], 'after ' + c[0] / 60000 + ' minutes at Glasshouse Home');
+  assert.deepEqual(ret.closed('youtube'), c[1], 'after ' + c[0] / 1000 + ' s at Glasshouse Home');
 });
 start();
 watch(HOME);
@@ -93,4 +93,29 @@ ret.foreground('youtube', 400);
 assert.strictEqual(ret.closed('youtube'), null, 'and an app after it does not open it again');
 console.log('  ✓ Glasshouse IPTV closed by its viewer stays closed');
 
+
+// sam's launch lines, as a C1 (webOS 6.5.3) wrote them.
+var fs = require('fs'), os = require('os'), path = require('path');
+var log = path.join(os.tmpdir(), 'tvweb-iptvreturn-' + process.pid + '.log');
+function samLine(at, launch) {
+  return new Date(at).toISOString().replace('Z', '123Z') + ' [100.5] user.info sam [] SAM NL_APP_LAUNCH_BEGIN ' + JSON.stringify(launch) + '\n';
+}
+var HDMI = 'com.webos.app.hdmi1', T = Date.UTC(2026, 11, 26);
+var BY_SAM = { app_id: HDMI, caller_app_id: 'last_input_handler', mode: 'last_input' };
+ret.init({ playing: function () { return null; }, isPlayer: function () { return false; }, isLauncher: function () { return false; },
+  isInput: function () { return false; }, now: function () { return T; }, systemLog: log });
+assert.strictEqual(ret.samOpenedLastInput(HDMI), null, 'no log');
+[
+  [samLine(T - 5, BY_SAM), true, 'sam, for an app that left'],
+  [samLine(T - 5, BY_SAM) + 'another line\n', true, 'with other lines after it'],
+  [samLine(T - 2000, BY_SAM) + samLine(T - 5, { app_id: HDMI, caller_id: 'com.tvweb.inputbar', mode: 'normal' }), false, 'chosen in the input bar'],
+  [samLine(T - 60000, BY_SAM), null, 'an earlier one'],
+  [samLine(T - 5, { app_id: 'youtube', mode: 'normal' }), null, 'another app'],
+  ['no launch\n', null, 'none']
+].forEach(function (c) {
+  fs.writeFileSync(log, c[0]);
+  assert.strictEqual(ret.samOpenedLastInput(HDMI), c[1], c[2]);
+});
+fs.unlinkSync(log);
+console.log('  ✓ an input sam opened by itself is told from one someone chose');
 console.log('ALL test-iptvreturn.js assertions passed!');

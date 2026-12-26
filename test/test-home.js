@@ -3625,6 +3625,7 @@ step('on webOS 5 and 6, an app that closes can be left to go back to the last in
 
 step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', function (done) {
   var subs = [], goesBack = true, closesFirst = false, on = null, launches, clock = 1e6;
+  var samLog = path.join(os.tmpdir(), 'tvweb-samlog-' + process.pid + '.log');
   function FakeSub(uri, payload, appId, handlers) { this.uri = uri; this.handlers = handlers || {}; subs.push(this); }
   FakeSub.prototype.start = function () { this.started = true; };
   FakeSub.prototype.stop = function () { this.started = false; };
@@ -3659,6 +3660,7 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
       },
       now: function () { return clock; },
       iptvReopenMs: 5,
+      systemLog: samLog,
       closesToInput: function () { return goesBack; },
       iptv: { lastOnScreen: function () { return on; } }
     });
@@ -3714,6 +3716,33 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
   closeOver();
   life({ appId: 'netflix', event: 'stop' });
   assert.strictEqual(launches.length, 1, 'and one that closes and stops goes back once');
+  // A stop long after, or of an app being started again, is not it leaving.
+  closeOver();
+  life({ appId: 'com.tvweb.iptv', event: 'foreground' });
+  on = { id: 'p1:c7', stoppedAgo: 0 };
+  life({ appId: 'com.retroarch', event: 'foreground' });
+  launches = [];
+  life({ appId: 'com.retroarch', event: 'background' });
+  clock += 5000;
+  life({ appId: 'com.retroarch', event: 'stop' });
+  life({ appId: 'com.retroarch', event: 'background' });
+  life({ appId: 'com.retroarch', event: 'launch' });
+  life({ appId: 'com.retroarch', event: 'stop' });
+  assert.deepEqual(launches, [], 'nothing opened over it');
+  // YouTube on Back stays running, and sam opens the last input.
+  [['last_input_handler', 1], ['com.tvweb.inputbar', 0]].forEach(function (c) {
+    life({ appId: 'com.tvweb.iptv', event: 'foreground' });
+    on = { id: 'p1:c7', stoppedAgo: 0 };
+    life({ appId: 'youtube.leanback.v4', event: 'foreground' });
+    fs.writeFileSync(samLog, new Date(clock).toISOString() + ' [1.5] user.info sam [] SAM NL_APP_LAUNCH_BEGIN ' +
+      JSON.stringify({ app_id: 'com.webos.app.hdmi1', caller_app_id: c[0], mode: 'last_input' }) + '\n');
+    launches = [];
+    life({ appId: 'com.webos.app.hdmi1', event: 'launch' });
+    life({ appId: 'youtube.leanback.v4', event: 'background' });
+    life({ appId: 'com.webos.app.hdmi1', event: 'foreground' });
+    assert.strictEqual(launches.length, c[1], 'HDMI 1 launched by ' + c[0]);
+  });
+  fs.unlinkSync(samLog);
   // The server started with the channel already on.
   begin('6.5.3');
   foreground('com.tvweb.iptv');
