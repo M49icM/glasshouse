@@ -140,6 +140,7 @@ function samLaunchedAsLast(id, from) {
   if (launch.caller_app_id === 'last_input_handler') return true;
   if (!from || CHOOSES_INPUTS.test(from)) return false;
   if (launch.caller_id !== 'com.webos.service.eim') return launch.caller_id === from;
+  if (!previous) return false;
   try { launch = JSON.parse(previous[2]); } catch (e) { return false; }
   return launch.app_id === id && launch.caller_id === from && now() - Date.parse(previous[1] + 'Z') < LINE_MS;
 }
