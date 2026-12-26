@@ -1300,15 +1300,59 @@ step('the LG Home tile can be hidden, and unknown rows are dropped', function (d
   start(null);
   home.setLayout({ hidden: { app: ['lg-home', 'netflix'] }, rows: ['ch', 'bogus'] }, function (r) {
     assert.deepEqual(r.layout.hidden.app, ['lg-home', 'netflix']);
-    assert.deepEqual(r.layout.rows, ['ch', 'app', 'rec', 'dev', 'sport', 'iptv', 'ha']);
+    assert.deepEqual(r.layout.rows, ['ch', 'app', 'rec', 'dev', 'sport', 'iptv', 'radio', 'ha']);
     done();
   });
 });
 
 step('a layout saved before the Recommended row gets it under Apps', function (done) {
   start({ rows: ['dev', 'app', 'ch'] });
-  assert.deepEqual(home.layout().rows, ['dev', 'app', 'rec', 'ch', 'sport', 'iptv', 'ha']);
+  assert.deepEqual(home.layout().rows, ['dev', 'app', 'rec', 'ch', 'sport', 'iptv', 'radio', 'ha']);
   done();
+});
+
+step('radio stations have a row of their own, which follows IPTV\u2019s place, order and switch at first', function (done) {
+  start({ rows: ['iptv', 'app', 'dev', 'ch'], hiddenRows: ['iptv'], sort: { iptv: 'recent' } });
+  assert.deepEqual(home.layout().rows.slice(0, 3), ['sport', 'iptv', 'radio']);
+  assert.deepEqual(home.layout().hiddenRows, ['iptv', 'radio']);
+  assert.equal(home.layout().sort.radio, 'recent');
+  var row = [{ id: 't1' }, { id: 'r1', radio: true }, { id: 't2' }, { id: 'r2', radio: true }], sent = null;
+  start({ rows: ['iptv', 'app', 'dev', 'ch'] }, { iptv: {
+    rowItems: function () { return row; }, rowStatus: function () { return null; }, onHome: function () { return true; },
+    hasPlaylists: function () { return true; }, setOrder: function (ids) { sent = ids; }, revision: function () { return 1; }
+  } });
+  home.catalogue(function (c) {
+    assert.deepEqual(c.order.iptv, ['t1', 't2']);
+    assert.deepEqual(c.order.radio, ['r1', 'r2']);
+    home.setLayout({ hiddenRows: ['iptv'], order: { radio: ['r2', 'r1'] } }, function (r) {
+      assert.deepEqual(r.layout.hiddenRows, ['iptv'], 'the Radio row stayed on');
+      assert.deepEqual(sent, ['t1', 'r2', 't2', 'r1'], 'the other row kept its places');
+      home.setLayout({ order: { iptv: ['t2'] } }, function () {
+        assert.deepEqual(sent, ['t2', 'r1', 'r2'], 'one left out is taken off, and no station with it');
+        done();
+      });
+    });
+  });
+});
+
+step('the Radio row alone set to Last opened puts the station opened last first', function (done) {
+  var row = [{ id: 't1' }, { id: 't2' }, { id: 'r1', radio: true }, { id: 'r2', radio: true }];
+  start({ enabled: true, sort: { iptv: 'custom', radio: 'recent' } }, { iptv: {
+    rowItems: function () { return row; }, rowStatus: function () { return null; }, onHome: function () { return true; },
+    hasPlaylists: function () { return true; }, revision: function () { return 1; }, lineup: function () { return { channels: row }; }
+  } });
+  home.open({ kind: 'iptv', id: 'r2' }, function (o) {
+    assert.ok(o.ok);
+    home.open({ kind: 'iptv', id: 't2' }, function () {
+      home.setLayout({ hidden: { dev: [] } }, function () {
+        home.catalogue(function (c) {
+          assert.deepEqual(c.order.radio, ['r2', 'r1'], 'and a save keeps it');
+          assert.deepEqual(c.order.iptv, ['t1', 't2'], 'the IPTV row stays in its own order');
+          done();
+        });
+      });
+    });
+  });
 });
 
 step('apps in More apps are saved, kept by a layout that does not name them, and never also hidden', function (done) {
@@ -1652,7 +1696,7 @@ function startRecent(cb) {
   // Opened while the rows are in their own order: nothing is recorded.
   at('netflix');
   home.setLayout({ sort: { app: 'recent', dev: 'recent', ch: 'recent', bogus: 'recent' } }, function (r) {
-    assert.deepEqual(r.layout.sort, { app: 'recent', dev: 'recent', ch: 'recent', rec: 'custom', iptv: 'custom', ha: 'custom', sport: 'custom' });
+    assert.deepEqual(r.layout.sort, { app: 'recent', dev: 'recent', ch: 'recent', rec: 'custom', iptv: 'custom', radio: 'custom', ha: 'custom', sport: 'custom' });
     cb();
   });
 }
@@ -1834,7 +1878,7 @@ step('a device\'s own tile counts for that device, and a row back in its own ord
           // Inputs held the only records, so the file goes with them.
           assert.ok(!fs.existsSync(path.join(dir, 'home-recent.json')), 'a row back in its own order forgets what was opened');
           home.setLayout({ reset: true }, function (r) {
-            assert.deepEqual(r.layout.sort, { app: 'custom', dev: 'custom', ch: 'custom', rec: 'custom', iptv: 'custom', ha: 'custom', sport: 'custom' });
+            assert.deepEqual(r.layout.sort, { app: 'custom', dev: 'custom', ch: 'custom', rec: 'custom', iptv: 'custom', radio: 'custom', ha: 'custom', sport: 'custom' });
             done();
           });
         });
@@ -1968,9 +2012,15 @@ step('Start on Glasshouse IPTV has the input open IPTV with Home on or off, and 
                         assert.strictEqual(tv.homeInput, null, 'an uninstall leaves no input');
                         assert.strictEqual(installed.input, false);
                         start(null, { homeInputApp: opts.homeInputApp, iptvApp: opts.iptvApp, webosVersion: '11.2.0' });
-                        home.setStartOnIptv({ startOnIptv: true }, function (refused) {
-                          assert.strictEqual(refused.ok, false, 'not offered on webOS 11');
-                          done();
+                        home.setStartOnIptv({ startOnIptv: true }, function (w11On) {
+                          assert.ok(w11On.ok, 'offered on webOS 11');
+                          home.setStartOnIptv({ startOnIptv: false }, function () {
+                            start(null, { homeInputApp: opts.homeInputApp, iptvApp: opts.iptvApp, webosVersion: '12.0.0' });
+                            home.setStartOnIptv({ startOnIptv: true }, function (refused) {
+                              assert.strictEqual(refused.ok, false, 'not offered on webOS 12');
+                              done();
+                            });
+                          });
                         });
                       });
                     });
@@ -2100,12 +2150,16 @@ step('Start on Glasshouse Home adds Home as the last input, the input opens Home
                   assert.ok(!fs.existsSync(path.join(dir, 'home-input-on')));
                   start(null, { homeInputApp: inputApp, webosVersion: '11.2.0' });
                   home.status(function (w11) {
-                    assert.strictEqual(w11.startOnHomeAvailable, false, 'not offered on webOS 11, where it has not been tried');
-                    home.setStartOnHome({ startOnHome: true }, function (refused) {
-                      assert.strictEqual(refused.ok, false);
-                      done();
+                    assert.strictEqual(w11.startOnHomeAvailable, true, 'offered on webOS 11');
+                    start(null, { homeInputApp: inputApp, webosVersion: '12.0.0' });
+                    home.status(function (w12) {
+                      assert.strictEqual(w12.startOnHomeAvailable, false, 'not offered on webOS 12');
+                      home.setStartOnHome({ startOnHome: true }, function (refused) {
+                        assert.strictEqual(refused.ok, false);
+                        done();
+                      });
                     });
-            });
+                  });
           });
                   });
                 });
@@ -3843,6 +3897,25 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
     life({ appId: 'com.webos.app.hdmi1', event: 'foreground' });
     assert.strictEqual(launches.length, c[1], 'HDMI 1 launched by ' + JSON.stringify(c[0]));
   });
+  // sam can put that input in front after the channel's app all the same.
+  [[['fg', 'ch'], ['fg', 'in'], 2], [['fg', 'in'], ['fg', 'ch'], 1], [['fg', 'ch'], ['launch', 'in'], ['fg', 'in'], 1],
+    [['fg', 'ch'], ['late'], ['fg', 'in'], 1], [['fg', 'ch'], ['fg', 'in'], ['fg', 'ch'], ['fg', 'in'], 2],
+    [['fg', 'in'], ['fg', 'ch'], ['close', 'ch'], ['fg', 'in'], 1]].forEach(function (path) {
+    life({ appId: 'com.tvweb.iptv', event: 'foreground' });
+    on = { id: 'p1:c7', stoppedAgo: 0 };
+    life({ appId: 'youtube.leanback.v4', event: 'foreground' });
+    fs.writeFileSync(samLog, new Date(clock).toISOString() + ' [1.5] user.info sam [] SAM NL_APP_LAUNCH_BEGIN ' +
+      JSON.stringify({ app_id: 'com.webos.app.hdmi1', caller_app_id: 'last_input_handler' }) + '\n');
+    launches = [];
+    life({ appId: 'com.webos.app.hdmi1', event: 'launch' });
+    life({ appId: 'com.tvweb.iptv', event: 'launch' });
+    path.slice(0, -1).forEach(function (s) {
+      if (s[0] === 'late') { clock += 4000; return; }
+      life({ appId: s[1] === 'ch' ? 'com.tvweb.iptv' : 'com.webos.app.hdmi1', event: s[0] === 'fg' ? 'foreground' : s[0] });
+    });
+    assert.strictEqual(launches.length, path[path.length - 1], JSON.stringify(path));
+    assert.strictEqual(launches[launches.length - 1].params.key, 'c7');
+  });
   // Glasshouse IPTV is the last input meanwhile, so sam opens it itself, with nothing for the server to open.
   function leftToIptv() {
     life({ appId: 'com.tvweb.iptv', event: 'foreground' });
@@ -3913,7 +3986,19 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
             life({ appId: 'com.tvweb.iptv', event: 'foreground' });
             wait(20, function () {
               assert.strictEqual(tv.lastInput.lastSourceAppId, 'com.webos.app.hdmi2', 'the last input put back');
-              done();
+              // Closing itself as it is opened over an input that came late.
+              life({ appId: 'youtube.leanback.v4', event: 'foreground' });
+              fs.writeFileSync(samLog, new Date(clock).toISOString() + ' [1.5] user.info sam [] SAM NL_APP_LAUNCH_BEGIN ' +
+                JSON.stringify({ app_id: 'com.webos.app.hdmi1', caller_app_id: 'last_input_handler' }) + '\n');
+              launches = [];
+              life({ appId: 'com.webos.app.hdmi1', event: 'launch' });
+              [['com.tvweb.iptv', 'launch'], ['com.tvweb.iptv', 'foreground'], ['com.webos.app.hdmi1', 'foreground'],
+                ['com.tvweb.iptv', 'launch'], ['com.tvweb.iptv', 'close']].forEach(function (e) { life({ appId: e[0], event: e[1] }); });
+              fs.unlinkSync(samLog);
+              wait(20, function () {
+                assert.strictEqual(launches.length, 3, 'opened again once its old page has gone');
+                done();
+              });
             });
           });
         });
@@ -7909,6 +7994,16 @@ step('compositor restart reopens Home only when Home or nothing is in front, lea
           assert.notStrictEqual(tv.events.indexOf('close ' + LG_HOME), -1, 'closes Home before relaunching');
           assert.deepEqual(tv.launched, [LG_HOME], 'reopens Glasshouse Home when restart left no app');
 
+          // 3b. Cold boot on com.tvweb.homeinput (Start on Glasshouse Home) when guidepatch restarts the compositor: reopens Home instead of leaving the input app blank.
+          tv.front = 'com.tvweb.homeinput';
+          foreground('com.tvweb.homeinput');
+          tv.launched = [];
+          tv.events = [];
+          home.reopenAfterCompositor();
+          wait(11000, function () {
+            assert.notStrictEqual(tv.events.indexOf('close ' + LG_HOME), -1, 'closes stale Home before relaunching from homeinput');
+            assert.deepEqual(tv.launched, [LG_HOME], 'reopens Glasshouse Home when com.tvweb.homeinput stayed in front');
+
           // 4. Power off before settle cancels pending reopen.
           tv.front = '';
           tv.launched = [];
@@ -7937,6 +8032,7 @@ step('compositor restart reopens Home only when Home or nothing is in front, lea
                 });
               });
             });
+          });
           });
         });
       });
