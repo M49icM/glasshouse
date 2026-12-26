@@ -123,25 +123,43 @@ function samLaunchedAsLast(id) {
  * Glasshouse IPTV as the TV's last input (hold), or the one before it again.
  * eim takes an app that is no input of its own (a C1, webOS 6.5.3), and sets
  * the last input itself once an input is opened, which is then left alone.
- * So it is put back only RELEASE_MS after the app is no longer in front. One
- * call runs at a time, and the last state asked for is the one reached.
+ * So it is put back only RELEASE_MS after the app is no longer in front,
+ * unless now: the TV going off starts on its last input. One call runs at a
+ * time, and the last state asked for is the one reached.
  */
 var RELEASE_MS = 1000;
+var RELEASE_TRIES = 5;
+var EIM = 'com.webos.service.eim/';
+// Where neither eim nor anything seen names one: every TV has this.
+var ANY_INPUT = { type: 'HDMI_1', appId: 'com.webos.app.hdmi1' };
+
 var releaseMs = RELEASE_MS;
 var releaseTimer = null;
-var EIM = 'com.webos.service.eim/';
 var lunaFn = null;
+var inputThereFn = function (appId) { return true; };
 var held = false;     // null where not known
 var wantHeld = false, busy = false;
+var tries = 0, generation = 0;
+var waiters = [];     // told once a release is done or given up
+var markerFile = null;
 var before = null;    // { type, appId }: the last input before Glasshouse IPTV
 
-function holdLastInput(app, hold) {
+function holdLastInput(app, hold, now) {
   if (hold) {
     clearTimeout(releaseTimer);
     releaseTimer = null;
     return reach(app, true);
   }
-  if (releaseTimer || (held === false && !wantHeld)) return;
+  if (held === false && !wantHeld) return released();
+  if (releaseTimer && !now) return;
+  tries = RELEASE_TRIES;
+  releaseSoon(app, now);
+}
+
+function releaseSoon(app, now) {
+  clearTimeout(releaseTimer);
+  releaseTimer = null;
+  if (now) return reach(app, false);
   releaseTimer = setTimeout(function () {
     releaseTimer = null;
     reach(app, false);
@@ -149,38 +167,80 @@ function holdLastInput(app, hold) {
   if (releaseTimer.unref) releaseTimer.unref();
 }
 
+function released() {
+  waiters.splice(0).forEach(function (cb) { cb(); });
+}
+
 function reach(app, hold) {
   wantHeld = hold;
-  if (busy || held === hold || !lunaFn) return;
+  if (busy || !lunaFn) return;
+  if (held === hold) return hold ? undefined : released();
   busy = true;
-  setHeld(app, hold, function () {
+  setHeld(app, hold, generation, function (ok) {
     busy = false;
-    held = hold;
-    reach(app, wantHeld);
+    held = ok ? hold : null;
+    if (wantHeld !== hold) return reach(app, wantHeld);
+    if (hold) return;
+    if (ok || --tries <= 0) return released();
+    releaseSoon(app, false);
   });
 }
 
-function setHeld(app, hold, done) {
+function setHeld(app, hold, asked, done) {
   lunaFn(EIM + 'getLastInput', {}, function (last) {
-    var isApp = !!last && last.lastSourceAppId === app;
-    if (!last || isApp === hold) return done();
+    if (!last || asked !== generation) return done(false);
+    if ((last.lastSourceAppId === app) === hold) {
+      mark(hold);
+      return done(true);
+    }
+    if (hold) mark(true);
     if (hold) before = last.lastSourceId && last.lastSourceAppId ? { type: last.lastSourceId, appId: last.lastSourceAppId } : null;
-    var to = hold ? { type: 'MVPD_IP', appId: app } : before || physicalOf(last);
-    if (!to) return done();
+    var to = hold ? { type: 'MVPD_IP', appId: app } : inputBefore(last);
     lunaFn(EIM + 'setLastInput', to, function (r) {
-      if (!r || !r.returnValue) console.error('iptvreturn: the TV would not make ' + to.appId + ' its last input');
-      done();
+      var ok = !!(r && r.returnValue);
+      if (ok && !hold) mark(false);
+      if (!ok) console.error('iptvreturn: the TV would not make ' + to.appId + ' its last input');
+      done(ok);
     });
   });
 }
 
-function physicalOf(last) {
+// The file beside the server saying there is one to put back, for the next start and tvwebctl.
+function mark(on) {
+  if (!markerFile) return;
+  try {
+    if (on) fs.writeFileSync(markerFile, '');
+    else if (fs.existsSync(markerFile)) fs.unlinkSync(markerFile);
+  } catch (e) { console.error('iptvreturn: could not ' + (on ? 'write ' : 'remove ') + markerFile + ': ' + e.message); }
+}
+
+function inputBefore(last) {
+  if (before && inputThereFn(before.appId)) return before;
   return last.physicalLastSourceId && last.physicalLastSourceAppId
-    ? { type: last.physicalLastSourceId, appId: last.physicalLastSourceAppId } : null;
+    ? { type: last.physicalLastSourceId, appId: last.physicalLastSourceAppId } : ANY_INPUT;
+}
+
+// The last input is about to be set by lib/homeinput as the TV goes off: nothing written over it.
+function leaveLastInput() {
+  clearTimeout(releaseTimer);
+  releaseTimer = null;
+  if (held === false && !wantHeld && !busy) return;
+  generation++;
+  wantHeld = false;
+  tries = 0;
+  held = null;
+}
+
+// Put back at once, cb() once done: Glasshouse is being removed.
+function releaseLastInput(app, cb) {
+  if (!lunaFn) return cb();
+  waiters.push(cb);
+  holdLastInput(app, false, true);
 }
 
 // Left as the last input by a server that stopped meanwhile.
 function releaseLeftOver(app) {
+  if (!markerFile || !fs.existsSync(markerFile)) return;
   held = null;
   before = null;
   holdLastInput(app, false);
@@ -191,7 +251,8 @@ function releaseLeftOver(app) {
  * screen, 0 ms ago while it is on, or the last one; opts.isPlayer(app),
  * opts.isLauncher(app), opts.isInput(app);
  * opts.now; opts.systemLog; opts.luna(uri, params, cb);
- * opts.releaseMs.
+ * opts.inputThere(app): whether an input that was the last one still is there;
+ * opts.releaseMs; opts.marker: the file for one to put back.
  */
 function init(opts) {
   playingFn = opts.playing;
@@ -204,7 +265,12 @@ function init(opts) {
   releaseMs = typeof opts.releaseMs === 'number' ? opts.releaseMs : RELEASE_MS;
   clearTimeout(releaseTimer);
   releaseTimer = null;
+  markerFile = opts.marker || null;
+  inputThereFn = opts.inputThere || function () { return true; };
   held = wantHeld = busy = false;
+  tries = 0;
+  generation++;
+  waiters = [];
   before = null;
   front = '';
   forget();
@@ -217,6 +283,8 @@ module.exports = {
   waiting: waiting,
   samLaunchedAsLast: samLaunchedAsLast,
   holdLastInput: holdLastInput,
+  leaveLastInput: leaveLastInput,
+  releaseLastInput: releaseLastInput,
   releaseLeftOver: releaseLeftOver,
   forget: forget
 };

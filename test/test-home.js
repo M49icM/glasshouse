@@ -3825,6 +3825,94 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
   });
 });
 
+step('Glasshouse IPTV is the last input only while an app opened over its channel is in front', function (done) {
+  var IPTV = 'com.tvweb.iptv', TUBE = 'youtube.leanback.v4';
+  var subs = [], samLog = path.join(os.tmpdir(), 'tvweb-samlog2-' + process.pid + '.log'), launches = [];
+  function FakeSub(uri, payload, appId, handlers) { this.uri = uri; this.handlers = handlers || {}; subs.push(this); }
+  FakeSub.prototype.start = FakeSub.prototype.stop = function () {};
+  function life(id, ev) {
+    subs.filter(function (s) { return /getAppLifeEvents/.test(s.uri); }).forEach(function (s) { s.handlers.message({ appId: id, event: ev }); });
+  }
+  function last() { return tv.lastInput ? tv.lastInput.lastSourceAppId : ''; }
+  function openOver() { life(IPTV, 'foreground'); life(TUBE, 'foreground'); }
+  function begin(file, opts) {
+    subs = [];
+    var o = {
+      webosVersion: '6.5.3', Subscription: FakeSub, systemLog: samLog, iptvReleaseMs: 5,
+      closesToInput: function () { return true; },
+      luna: function (uri, payload) {
+        if (/\/launch$/.test(uri)) launches.push(payload.id);
+        return luna.apply(null, arguments);
+      },
+      iptv: { lastOnScreen: function () { return { id: 'p1:c7', stoppedAgo: 0 }; } }
+    };
+    for (var k in opts || {}) o[k] = opts[k];
+    start(file, o);
+    powerState('Active');
+  }
+  function run(list) {
+    if (!list.length) return done();
+    list[0]();
+    wait(30, function () { list[1](); run(list.slice(2)); });
+  }
+  function app(action, cb) { cb({ ok: true, installed: true }); }
+  run([
+    function () { begin({ enabled: false }); openOver(); },
+    function () { assert.strictEqual(last(), IPTV); },
+    // The picture off and on again: state comes before screenOn (lib/state).
+    function () { powerState('Screen Off'); power(false); },
+    function () { assert.strictEqual(last(), 'com.webos.app.hdmi2', 'put back with the picture off'); },
+    function () { powerState('Active'); power(true); },
+    function () { assert.strictEqual(last(), IPTV, 'and held again with it on'); },
+    function () { powerState('Active Standby'); power(false); },
+    function () { assert.strictEqual(last(), 'com.webos.app.hdmi2', 'put back at standby'); },
+    // sam's line can come after its event.
+    function () {
+      try { fs.unlinkSync(samLog); } catch (e) {}
+      begin({ enabled: false });
+      openOver();
+      launches = [];
+      life('com.webos.app.hdmi1', 'launch');
+      setTimeout(function () {
+        fs.writeFileSync(samLog, new Date(Date.now()).toISOString() + ' [1.5] user.info sam [] SAM NL_APP_LAUNCH_BEGIN ' +
+          JSON.stringify({ app_id: 'com.webos.app.hdmi1', caller_app_id: 'last_input_handler', mode: 'last_input' }) + '\n');
+      }, 20);
+    },
+    function () {},
+    function () {},
+    function () {},
+    function () {},
+    function () { assert.deepEqual(launches, [IPTV], 'the log looked at once more'); fs.unlinkSync(samLog); },
+    // The server stopped meanwhile.
+    function () {
+      begin({ enabled: false });
+      openOver();
+    },
+    function () {
+      assert.strictEqual(last(), IPTV);
+      home.stop();
+      subs = [];
+      home.init(lastInit);
+    },
+    function () {},
+    function () { assert.strictEqual(last(), 'com.webos.app.hdmi2', 'put back by the next start'); },
+    // Start on Glasshouse IPTV: standby makes the start input the last one, and nothing is written over it.
+    function () {
+      begin({ enabled: false, startOnIptv: true }, { homeInputApp: app, iptvApp: app });
+      fs.writeFileSync(path.join(dir, 'home-input-on'), 'MVPD_IP-com.tvweb.homeinput\n');
+      tv.homeInput = 'com.tvweb.homeinput';
+      openOver();
+    },
+    function () { assert.strictEqual(last(), IPTV); },
+    function () { life(TUBE, 'close'); powerState('Active Standby'); power(false); system(false); },
+    function () { assert.strictEqual(last(), 'com.tvweb.homeinput'); try { fs.unlinkSync(path.join(dir, 'home-input-on')); } catch (e) {} },
+    function () { begin({ enabled: false }); openOver(); },
+    function () { assert.strictEqual(last(), IPTV); },
+    function () { home.uninstall(function (r) { assert.ok(r.ok, r.error); }); },
+    function () { assert.strictEqual(last(), 'com.webos.app.hdmi2', 'put back as Glasshouse is uninstalled'); }
+  ]);
+});
+
 /*
  * A C1 (webOS 6.5.3) with the eARC Volume Overlay: a transparent app whose
  * window is _WEBOS_WINDOW_TYPE_OVERLAY, launched over the app in front on each

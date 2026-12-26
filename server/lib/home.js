@@ -4312,6 +4312,7 @@ function setCloseToLastInput(body, cb) {
     c.closeToLastInput = before;
     return cb({ ok: false, error: msg('srv.home.saveFailed', 'could not save the layout') });
   }
+  syncLastInput();
   syncLastAppFn(function (ok, set) {
     if (closesToLastInput() ? ok && set : ok) {
       console.log('home: an app that closes goes to ' + (on ? 'the last input' : 'Glasshouse Home'));
@@ -4751,13 +4752,13 @@ function uninstall(cb) {
       return cb(r);
     }
     // disable has asked for it already; waited for, as the server goes next.
-    homeInput.sync(false, function () { removeLegacyApp(function () {
+    iptvReturn.releaseLastInput(IPTV_APP, function () { homeInput.sync(false, function () { removeLegacyApp(function () {
       if (!iptvAppFn) return cb({ ok: true });
       iptvAppInstalled(function (have) {
         if (have !== true) return cb({ ok: true });
         iptvAppFn('remove', function () { cb({ ok: true }); });
       });
-    }); });
+    }); }); });
   });
 }
 
@@ -5752,9 +5753,8 @@ function powerStateChanged(raw) {
   if (!names.powerState(powerState).systemOn) {
     viewOpenedSinceStandby = false;
     iptvReturn.forget();
-    // The Home input is made the last one as the TV switches off (lib/homeinput).
-    if (!homeInputWanted() || !homeInput.added()) syncLastInput();
-  } else syncLastInput();
+  }
+  syncLastInput();
   if (was === null || names.powerState(was).systemOn || !names.powerState(powerState).systemOn) return;
   if (!readConfig().enabled) return;
   // Home already in front (with no LG Home to cover on webOS 5/6), or a tile
@@ -6100,6 +6100,7 @@ function powerChanged(active) {
   if (was !== active && readConfig().enabled) syncLgAutoLaunch();
   // The preload manager may have started over with the TV.
   if (!was && active && lgHomeHeld) preloadLgHome(false);
+  syncLastInput();
 }
 
 /*
@@ -6337,6 +6338,8 @@ function init(opts) {
     now: function () { return nowMs(); },
     systemLog: opts.systemLog,
     luna: luna,
+    inputThere: function (id) { return id !== homeInput.APP || homeInput.added(); },
+    marker: path.join(opts.homeInputDir || stateDir, 'iptv-last-input'),
     releaseMs: opts.iptvReleaseMs
   });
   lastInputSetFn = opts.lastInputSet || function () { return false; };
@@ -6490,7 +6493,7 @@ function followReturn(id, ev, overlay) {
 
 // Whether an app that leaves may go back to its channel at all.
 function returnsToChannel() {
-  return powerActive && !switchingOff() && powerState !== 'Screen Saver' && closeToLastInputOffered() && closesToInputFn();
+  return powerActive && !removing && !switchingOff() && powerState !== 'Screen Saver' && closeToLastInputOffered() && closesToInputFn();
 }
 
 function openChannel(channel, from) {
@@ -6526,7 +6529,11 @@ function launchedOverApp(id, again) {
 function syncLastInput() {
   if (!lifeSub) return;
   var app = iptvReturn.waiting();
-  iptvReturn.holdLastInput(IPTV_APP, !!app && app.app === IPTV_APP && returnsToChannel());
+  var hold = !!app && app.app === IPTV_APP && returnsToChannel();
+  var goingOff = !powerActive || (powerState !== null && !names.powerState(powerState).systemOn);
+  // The input the TV starts on is made the last one then (lib/homeinput).
+  if (!hold && goingOff && homeInputWanted() && homeInput.added()) return iptvReturn.leaveLastInput();
+  iptvReturn.holdLastInput(IPTV_APP, hold, goingOff);
 }
 
 function appLifeEvent(r) {
@@ -6577,7 +6584,7 @@ function followApp(r) {
   if (OVER_LIVE_TV[id]) return;
   if (r.reason === 'powerOff' || switchingOff() || powerState === 'Screen Saver') return;
   if (!powerActive || otherStarting()) return;
-  if (channel && returnsToChannel()) return openChannel(channel, id);
+  if (channel && returnsToChannel() && !otherStarting(true)) return openChannel(channel, id);
   if (stopped || escaped || !readConfig().enabled) return;
   if (closesToLastInput() && lastInputSetFn()) return;
   console.log('home: ' + id + ' closed (' + (r.reason || 'no reason') + '); opening Glasshouse Home before LG\'s Home');
