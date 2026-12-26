@@ -3562,6 +3562,88 @@ step('on webOS 5 and 6, an app that closes can be left to go back to the last in
   });
 });
 
+step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', function (done) {
+  var subs = [], goesBack = true, closesFirst = false, on = null, launches, clock = 1e6;
+  function FakeSub(uri, payload, appId, handlers) { this.uri = uri; this.handlers = handlers || {}; subs.push(this); }
+  FakeSub.prototype.start = function () { this.started = true; };
+  FakeSub.prototype.stop = function () { this.started = false; };
+  function life(r) {
+    subs.filter(function (s) { return s.started && /getAppLifeEvents/.test(s.uri); }).forEach(function (s) { s.handlers.message(r); });
+  }
+  function closeOver(reason) {
+    life({ appId: 'com.tvweb.iptv', event: 'foreground' });
+    life({ appId: 'netflix', event: 'launch' });
+    // As a C1 (webOS 6.5.3) had it, and its splash after that; the start is still the launch.
+    if (closesFirst) {
+      clock += 200;
+      life({ appId: 'com.tvweb.iptv', event: 'close' });
+      life({ appId: 'netflix', event: 'splash' });
+      clock += 4000;
+    }
+    on = { id: 'p1:c7', stoppedAgo: closesFirst ? 4100 : 0 };
+    life({ appId: 'netflix', event: 'foreground' });
+    foreground('netflix');
+    launches = [];
+    life({ appId: 'netflix', event: 'close', reason: reason });
+    return launches;
+  }
+  function begin(version) {
+    subs = [];
+    // Glasshouse Home off, as with Glasshouse Bar as the launcher.
+    start({ enabled: false }, {
+      webosVersion: version, Subscription: FakeSub,
+      luna: function (uri, payload, cb) {
+        if (/\/launch$/.test(uri)) launches.push(payload);
+        return luna.apply(null, arguments);
+      },
+      now: function () { return clock; },
+      closesToInput: function () { return goesBack; },
+      iptv: { lastOnScreen: function () { return on; } }
+    });
+  }
+  begin('6.5.3');
+  assert.deepEqual(closeOver().map(function (p) { return [p.id, p.params]; }),
+    [['com.tvweb.iptv', { glasshouse: 'play', pl: 'p1', key: 'c7' }]], 'opened as the app closes');
+  closesFirst = true;
+  assert.deepEqual(closeOver().length, 1, 'and where Glasshouse IPTV closes before the app is in front');
+  closesFirst = false;
+  life({ appId: 'com.tvweb.iptv', event: 'foreground' });
+  life({ appId: 'com.webos.app.screensaver', event: 'foreground' });
+  life({ appId: 'com.webos.app.screensaver', event: 'close' });
+  on = { id: 'p1:c7', stoppedAgo: 0 };
+  life({ appId: 'netflix', event: 'foreground' });
+  launches = [];
+  life({ appId: 'netflix', event: 'close' });
+  assert.strictEqual(launches.length, 1, 'the screen saver over the channel changes nothing');
+  // To LG's Home, then standby: the channel is no longer what the next app is opened over.
+  [false, true].forEach(function (standby) {
+    life({ appId: 'com.tvweb.iptv', event: 'foreground' });
+    life({ appId: LG_HOME, event: 'launch' });
+    life({ appId: 'com.tvweb.iptv', event: 'close' });
+    life({ appId: LG_HOME, event: 'foreground' });
+    if (standby) { powerState('Active Standby'); powerState('Active'); }
+    life({ appId: 'netflix', event: 'foreground' });
+    launches = [];
+    life({ appId: 'netflix', event: 'close' });
+    assert.strictEqual(launches.length, standby ? 0 : 1, standby ? 'not after standby' : 'through LG\'s Home');
+  });
+  life({ appId: 'com.tvweb.iptv', event: 'foreground' });
+  life({ appId: 'com.tvweb.iptv', event: 'close' });
+  foreground('com.webos.app.hdmi2');
+  launches = [];
+  life({ appId: 'netflix', event: 'launch' });
+  life({ appId: 'netflix', event: 'foreground' });
+  life({ appId: 'netflix', event: 'close' });
+  assert.deepEqual(launches, [], 'not once Glasshouse IPTV was closed by its viewer');
+  assert.deepEqual(closeOver('powerOff'), [], 'not as the TV turns off');
+  goesBack = false;
+  assert.deepEqual(closeOver(), [], 'not where an app does not close to the last input');
+  goesBack = true;
+  begin('10.3.0');
+  assert.deepEqual(closeOver(), [], 'not where it has not been tried');
+  done();
+});
+
 /*
  * A C1 (webOS 6.5.3) with the eARC Volume Overlay: a transparent app whose
  * window is _WEBOS_WINDOW_TYPE_OVERLAY, launched over the app in front on each

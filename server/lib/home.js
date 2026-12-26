@@ -43,6 +43,7 @@ var bootwake = require('./bootwake');
 var compat = require('./compat');
 var homeInput = require('./homeinput');
 var iptvStart = require('./iptvstart');
+var iptvReturn = require('./iptvreturn');
 var recent = require('./home-recent');
 var recentApps = require('./home-recent-apps');
 var appSwitcher = require('./app-switcher');
@@ -398,7 +399,10 @@ var lifeSub = null;
 var lifeFront = '';
 var overlays = {};          // apps sam put in front as overlay windows
 var startingApps = {};
+var appLaunches = {};       // the first launch or splash of each app not yet in front, for iptvReturn
 var STARTING_MS = 5000;
+// An app not in front this long after its launch never came; its next launch counts afresh.
+var LAUNCHED_MS = 30000;
 var SAVER_APP = 'com.webos.app.screensaver';
 /*
  * When tvpower began switching the TV off, 0 otherwise. Its steps keep state
@@ -540,6 +544,8 @@ var setStartingFn = function (text, cb) { cb({ ok: true, none: true }); };
 var homeKeyAppFn = function () { return ''; };
 // What opens after an app closes set as closesToLastInput() says (lib/homebar syncLastApp).
 var syncLastAppFn = function (cb) { cb(true, false); };
+// Whether an app that closes goes back to the last input, with Glasshouse Bar or closesToLastInput().
+var closesToInputFn = function () { return false; };
 // Whether the TV has taken it since the server started.
 var lastInputSetFn = function () { return false; };
 // This release, which the view compares to reload itself after an update.
@@ -5692,7 +5698,10 @@ function powerStateChanged(raw) {
     if (viewInFront() && powerActive && beatTimer) watchBeat(firstBeatGraceMs);
   }
   cancelWake('power state changed');
-  if (!names.powerState(powerState).systemOn) viewOpenedSinceStandby = false;
+  if (!names.powerState(powerState).systemOn) {
+    viewOpenedSinceStandby = false;
+    iptvReturn.forget();
+  }
   if (was === null || names.powerState(was).systemOn || !names.powerState(powerState).systemOn) return;
   if (!readConfig().enabled) return;
   // Home already in front (with no LG Home to cover on webOS 5/6), or a tile
@@ -6265,6 +6274,14 @@ function init(opts) {
   lgHomeSettleMs = opts.lgHomeSettleMs || LG_HOME_SETTLE_MS;
   nothingFrontMs = opts.nothingFrontMs || NOTHING_FRONT_MS;
   homeKeyAppFn = opts.homeKeyApp || function () { return ''; };
+  closesToInputFn = opts.closesToInput || closesToLastInput;
+  iptvReturn.init({
+    playing: function () { return iptvModule && iptvModule.lastOnScreen ? iptvModule.lastOnScreen() : null; },
+    isPlayer: function (id) { return id === IPTV_APP || id === HOME_APP; },
+    isLauncher: function (id) { return !!SKIP_CARD_APPS[id] || isLgHome(id); },
+    isInput: isInputApp,
+    now: function () { return nowMs(); }
+  });
   lastInputSetFn = opts.lastInputSet || function () { return false; };
   syncLastAppFn = opts.syncLastApp || function (cb) { cb(true, false); };
   setStartingFn = opts.setStarting || function (text, cb) { cb({ ok: true, none: true }); };
@@ -6363,6 +6380,7 @@ function init(opts) {
   lifeFront = '';
   overlays = {};
   startingApps = {};
+  appLaunches = {};
   switchingOffAt = 0;
   if (opts.Subscription && isStandalone() && lgHomeOpensOnClose()) {
     lifeSub = new opts.Subscription('com.webos.applicationManager/getAppLifeEvents', { subscribe: true }, null, {});
@@ -6387,6 +6405,10 @@ function appLifeEvent(r) {
   var id = r && r.appId;
   if (!id) return;
   var ev = r.event;
+  var startedAgo = appLaunches.hasOwnProperty(id) ? nowMs() - appLaunches[id] : undefined;
+  if (ev === 'launch' || ev === 'splash') {
+    if (startedAgo === undefined || startedAgo > LAUNCHED_MS) appLaunches[id] = nowMs();
+  } else delete appLaunches[id];
   if (ev === 'launch' || ev === 'splash') startingApps[id] = nowMs();
   else if (ev === 'foreground' || ev === 'background' || ev === 'close' || ev === 'stop') delete startingApps[id];
   // An overlay (a volume popup, say) is drawn over the app in front and
@@ -6395,11 +6417,13 @@ function appLifeEvent(r) {
   else if (ev === 'foreground') {
     lifeFront = id;
     delete overlays[id];
+    if (id !== SAVER_APP) iptvReturn.foreground(id, startedAgo);
     // LG's Home after a wake is seen only here (wakeFront).
     if (lgHomeAtWake(id) || isInputApp(id)) wakeSeen(id);
   }
   if (ev !== 'close' || overlays[id] || id !== (lifeFront || foreground)) return;
   if (id === HOME_APP || isLgHome(id) || id === SAVER_APP) return;
+  var channel = iptvReturn.closed(id, otherStarting(true));
   /*
    * LG's HbbTV layer over Live TV is put in front as a channel's red-button
    * app, and closes back to Live TV, not LG's Home. On a 43UP80006LA (webOS
@@ -6408,7 +6432,14 @@ function appLifeEvent(r) {
    */
   if (OVER_LIVE_TV[id]) return;
   if (r.reason === 'powerOff' || switchingOff() || powerState === 'Screen Saver') return;
-  if (escaped || !powerActive || otherStarting() || !readConfig().enabled) return;
+  if (!powerActive || otherStarting()) return;
+  if (channel && closeToLastInputOffered() && closesToInputFn()) {
+    console.log('home: ' + id + ' closed; going back to the channel it was opened over');
+    return launch(channel.app, { glasshouse: 'play', pl: channel.pl, key: channel.key }, function (res) {
+      if (!res || !res.ok) console.error('home: could not go back to the channel after ' + id + ' closed');
+    });
+  }
+  if (escaped || !readConfig().enabled) return;
   if (closesToLastInput() && lastInputSetFn()) return;
   console.log('home: ' + id + ' closed (' + (r.reason || 'no reason') + '); opening Glasshouse Home before LG\'s Home');
   launch(HOME_APP, null, function (res) {
@@ -6416,12 +6447,13 @@ function appLifeEvent(r) {
   });
 }
 
-function otherStarting() {
+// lgHomeToo: LG's Home counts as well.
+function otherStarting(lgHomeToo) {
   var now = nowMs();
   for (var id in startingApps) {
     if (!startingApps.hasOwnProperty(id)) continue;
     if (now - startingApps[id] > STARTING_MS) delete startingApps[id];
-    else if (!isLgHome(id)) return true;
+    else if (lgHomeToo || !isLgHome(id)) return true;
   }
   return false;
 }
