@@ -1002,6 +1002,62 @@ async function visitInputBarPressCloses(browser, base, problems) {
   }
 }
 
+// A C1 can leave the bar without a window until the page changes again, so it is drawn again twice as it opens.
+async function visitInputBarDrawnAgain(browser, base, problems) {
+  const name = 'Input bar, drawn again: ';
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  page.on('pageerror', e => problems.push(name + e.message));
+  await page.addInitScript(() => {
+    window.close = () => {};
+    window.again = window.activated = 0;
+    window.PalmSystem = { launchParams: '{"preload":"full"}', activate: () => { window.activated++; } };
+    Object.defineProperty(document, 'hidden', { get: () => window.noWindow === true });
+    document.addEventListener('DOMContentLoaded', () => {
+      let was = false;
+      new MutationObserver(() => {
+        const is = document.body.classList.contains('again');
+        if (is && !was) window.again++;
+        was = is;
+      }).observe(document.body, { attributes: true });
+    });
+  });
+  await page.route('http://localhost:8080/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/assets/devicons.js') return route.continue({ url: base + path });
+    if (path === '/api/home/now') return route.fulfill({ json: { kind: 'input', port: 1, behindHome: false } });
+    if (path === '/api/home/catalogue') return route.fulfill({ json: { ok: true, layout: {}, order: { dev: ['hdmi1', 'hdmi2'] },
+      devices: [{ id: 'hdmi1', name: 'HDMI 1', input: 'hdmi1', port: 1 }, { id: 'hdmi2', name: 'Mac', input: 'hdmi2', port: 2 }] } });
+    return route.fulfill({ json: {} });
+  });
+  try {
+    await page.clock.install();
+    await page.goto(base + '/assets/inputbar-app/index.html');
+    await page.waitForFunction(() => window.glasshouseDevIcon);
+    await page.clock.runFor(1000);
+    if (await page.evaluate(() => window.again)) problems.push(name + 'a preloaded page nobody opened was drawn');
+    const open = () => page.evaluate(() => document.dispatchEvent(new CustomEvent('webOSRelaunch', { detail: {} })));
+    const key = k => page.evaluate(k => document.dispatchEvent(Object.assign(new Event('keydown'), { keyCode: k })), k);
+    const counts = () => page.evaluate(() => [window.again, window.activated, document.body.className].join(' '));
+    await open();
+    await page.waitForFunction(() => document.body.classList.contains('on'));
+    await page.clock.runFor(1000);
+    // The press activates the window too.
+    if (await counts() !== '2 3 on') problems.push(name + 'after opening: ' + await counts() + ', not 2 3 on');
+    // Closed, or its window gone, before then: left alone.
+    await key(461);
+    await page.clock.runFor(1000);
+    await open();
+    await key(461);
+    await page.clock.runFor(1000);
+    await open();
+    await page.evaluate(() => { window.noWindow = true; });
+    await page.clock.runFor(1000);
+    if (await page.evaluate(() => window.again) !== 2) problems.push(name + 'a bar closed or hidden was drawn again');
+  } finally {
+    await page.close();
+  }
+}
+
 async function visitAppSwitcher(browser, base, problems) {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   const writes = [];
@@ -9490,7 +9546,7 @@ function groups(web, tv) {
     { job: 'tabs', tabs: web.map(t => ({ path: '/?tab=' + t, label: 'web ' + t })), visits: [visitProcessOwners, visitGameHistory, visitSettingsBarControls, visitAppearance, visitBlack, visitServerTab, visitTargetSizes, visitDisabledButtons, visitHomeAnimations, visitHuesyncSettings, visitHaUseSwitch, visitInputsAndRemote, visitKeyboardKeys, visitBrightnessKeySettings, visitRemoteFolding, visitAdblockCards, visitSaverUpdatesNote, visitConnectivity, visitSaverEntitySlots, visitRemoteView, visitRemoteMotion, visitRemoteThenMenu, visitTimeBoxes] },
     { job: 'tabs', tabs: tv.map(t => ({ path: '/assets/dashboard.html?tab=' + t, label: 'TV ' + t })),
       visits: [visitTvDashboard, visitTvPages, visitTvConfigNote, visitTvLanguage, visitTvAudio, visitTvPictureWrites, visitPictureUnavailable, visitTvNonOled, visitTvHuesync, visitTvScreenshots] },
-    { job: 'home', tabs: [], visits: [visitHomeOpensBarSetting, visitHeaderRow, visitHomePicture, visitHomePreview, visitHomePreviewOptions, visitHomePreviewWebos4, visitHomePreviewSize, visitHomePreviewSizeDetails, visitInputBarBehindHome, visitBarsTvTile, visitInputBarPressCloses, visitInputBarSwitchOnOk, visitPreviousInput, visitAppSwitcher, visitSettingsBarFocus, visitSettingsBarSoundOutput, visitSettingsBarLong, visitSettingsBarPages, visitHomeBarPrewarm, visitHomeBarIconsReady, visitHomeBarTiles, visitHomeBarHaTile, visitHomeBarBesideHome, visitHomeBarScroll, visitHaBar, visitHaCard, visitAskCard, visitHomeHaRow, visitHomeUpDown, visitHomeFolderKeys, visitHomePointerOff, visitHomeOrder, visitHomeAvailability, visitHomeSearch, visitHomeSearchTop, visitHomeWeather, visitHomeTopOrder, visitHomeTopOrderSetting, visitHomeWeatherSetting, visitHomeRemoteBattery, visitHomeRemoteBatterySetting] },
+    { job: 'home', tabs: [], visits: [visitHomeOpensBarSetting, visitHeaderRow, visitHomePicture, visitHomePreview, visitHomePreviewOptions, visitHomePreviewWebos4, visitHomePreviewSize, visitHomePreviewSizeDetails, visitInputBarBehindHome, visitBarsTvTile, visitInputBarPressCloses, visitInputBarDrawnAgain, visitInputBarSwitchOnOk, visitPreviousInput, visitAppSwitcher, visitSettingsBarFocus, visitSettingsBarSoundOutput, visitSettingsBarLong, visitSettingsBarPages, visitHomeBarPrewarm, visitHomeBarIconsReady, visitHomeBarTiles, visitHomeBarHaTile, visitHomeBarBesideHome, visitHomeBarScroll, visitHaBar, visitHaCard, visitAskCard, visitHomeHaRow, visitHomeUpDown, visitHomeFolderKeys, visitHomePointerOff, visitHomeOrder, visitHomeAvailability, visitHomeSearch, visitHomeSearchTop, visitHomeWeather, visitHomeTopOrder, visitHomeTopOrderSetting, visitHomeWeatherSetting, visitHomeRemoteBattery, visitHomeRemoteBatterySetting] },
     { job: 'home', tabs: [], visits: [visitHomeArrangement, visitHomeVisibility, visitHomeColours, visitHomeInputsEditor, visitHomeEditor,
       visitHomeRecentsHidden, visitHomeSaverWake, visitHomePulseRests, visitHomeFillIcons, visitHomeNewsRests, visitHomeUploads, visitHomeShuffle, visitHomeLauncher, visitHomeReadiness, visitAudioOverride, visitAudioPollStill, visitHomeRecents, visitHomeBackLeaves, visitHomeGuide,
       visitHomeFadeAndInputs, visitHomeReturnOnce, visitHomeLoadedAhead, visitDragOrder] },
