@@ -11,9 +11,11 @@
  * lib/home.js appLifeEvent, which calls this with sam's events).
  *
  * An app may also leave without closing: YouTube on Back and Netflix stay
- * running, and sam opens the last input over them. Nothing in sam's events
- * tells that from an input someone chose, so its log line is read
- * (samOpenedLastInput), and an input can show for a moment first.
+ * running, and sam opens the last input over them. So Glasshouse IPTV is the
+ * TV's last input while such an app is in front (holdLastInput), and sam opens
+ * it straight away. Netflix on Exit has sam open the last physical input right
+ * after it: nothing in sam's events tells that from an input someone chose, so
+ * its log line is read (samLaunchedAsLast) and the channel opened over it.
  *
  * Only an app opened straight from the channel, or from a launcher or bar
  * opened over it within LAUNCHER_MS, goes back to it. Glasshouse IPTV closed
@@ -67,8 +69,14 @@ function foreground(id, startedAgo) {
   over = channel && !isLauncherFn(id) ? id : '';
 }
 
+// What Glasshouse IPTV is launched with to play the channel 'playlist:key'.
+function playParams(id) {
+  var cut = id.indexOf(':');
+  return { glasshouse: 'play', pl: id.slice(0, cut), key: id.slice(cut + 1) };
+}
+
 /*
- * The app in front closed: the channel it was opened over, { app, pl, key },
+ * The app in front closed: the channel it was opened over, { app, params },
  * once, or null. starting: whether another app is starting. Glasshouse IPTV
  * closes itself for that one, often before it is in front (a C1, webOS 6.5.3:
  * 0.2 s after its launch, 0.9 s before), and has then not been left by its viewer.
@@ -79,20 +87,19 @@ function closed(id, starting) {
   if (front === id) front = '';
   forget();
   if (!back) return null;
-  var cut = back.id.indexOf(':');
-  return { app: back.app, pl: back.id.slice(0, cut), key: back.id.slice(cut + 1) };
+  return { app: back.app, params: playParams(back.id) };
 }
 
-// Whether an app opened over a channel is in front, one that has not closed.
-function waiting(id) {
-  return !!channel && over === id && front === id;
+// The app opened over a channel, while it is in front and has not closed: { app, from, params }, or null.
+function waiting() {
+  return channel && over && front === over ? { app: channel.app, from: over, params: playParams(channel.id) } : null;
 }
 
 /*
- * Whether sam itself just launched input, as the last input for an app that
+ * Whether sam itself just launched id, as the last input for an app that
  * left: true, false where someone chose it, or null where the log does not say.
  */
-function samOpenedLastInput(input) {
+function samLaunchedAsLast(id) {
   var text = '', m, last = null, launch;
   try {
     var fd = fs.openSync(systemLog, 'r');
@@ -108,15 +115,83 @@ function samOpenedLastInput(input) {
   if (!last) return null;
   try { launch = JSON.parse(last[2]); } catch (e) { return null; }
   var ago = now() - Date.parse(last[1] + 'Z');
-  if (launch.app_id !== input || !(Math.abs(ago) < LINE_MS)) return null;
+  if (launch.app_id !== id || !(Math.abs(ago) < LINE_MS)) return null;
   return launch.caller_app_id === 'last_input_handler';
+}
+
+/*
+ * Glasshouse IPTV as the TV's last input (hold), or the one before it again.
+ * eim takes an app that is no input of its own (a C1, webOS 6.5.3), and sets
+ * the last input itself once an input is opened, which is then left alone.
+ * So it is put back only RELEASE_MS after the app is no longer in front. One
+ * call runs at a time, and the last state asked for is the one reached.
+ */
+var RELEASE_MS = 1000;
+var releaseMs = RELEASE_MS;
+var releaseTimer = null;
+var EIM = 'com.webos.service.eim/';
+var lunaFn = null;
+var held = false;     // null where not known
+var wantHeld = false, busy = false;
+var before = null;    // { type, appId }: the last input before Glasshouse IPTV
+
+function holdLastInput(app, hold) {
+  if (hold) {
+    clearTimeout(releaseTimer);
+    releaseTimer = null;
+    return reach(app, true);
+  }
+  if (releaseTimer || (held === false && !wantHeld)) return;
+  releaseTimer = setTimeout(function () {
+    releaseTimer = null;
+    reach(app, false);
+  }, releaseMs);
+  if (releaseTimer.unref) releaseTimer.unref();
+}
+
+function reach(app, hold) {
+  wantHeld = hold;
+  if (busy || held === hold || !lunaFn) return;
+  busy = true;
+  setHeld(app, hold, function () {
+    busy = false;
+    held = hold;
+    reach(app, wantHeld);
+  });
+}
+
+function setHeld(app, hold, done) {
+  lunaFn(EIM + 'getLastInput', {}, function (last) {
+    var isApp = !!last && last.lastSourceAppId === app;
+    if (!last || isApp === hold) return done();
+    if (hold) before = last.lastSourceId && last.lastSourceAppId ? { type: last.lastSourceId, appId: last.lastSourceAppId } : null;
+    var to = hold ? { type: 'MVPD_IP', appId: app } : before || physicalOf(last);
+    if (!to) return done();
+    lunaFn(EIM + 'setLastInput', to, function (r) {
+      if (!r || !r.returnValue) console.error('iptvreturn: the TV would not make ' + to.appId + ' its last input');
+      done();
+    });
+  });
+}
+
+function physicalOf(last) {
+  return last.physicalLastSourceId && last.physicalLastSourceAppId
+    ? { type: last.physicalLastSourceId, appId: last.physicalLastSourceAppId } : null;
+}
+
+// Left as the last input by a server that stopped meanwhile.
+function releaseLeftOver(app) {
+  held = null;
+  before = null;
+  holdLastInput(app, false);
 }
 
 /*
  * opts.playing(): { id: 'playlist:key', stoppedAgo } of the channel on full
  * screen, 0 ms ago while it is on, or the last one; opts.isPlayer(app),
  * opts.isLauncher(app), opts.isInput(app);
- * opts.now; opts.systemLog.
+ * opts.now; opts.systemLog; opts.luna(uri, params, cb);
+ * opts.releaseMs.
  */
 function init(opts) {
   playingFn = opts.playing;
@@ -125,6 +200,12 @@ function init(opts) {
   isInputFn = opts.isInput;
   now = opts.now || Date.now;
   systemLog = opts.systemLog || '/var/log/messages';
+  lunaFn = opts.luna || null;
+  releaseMs = typeof opts.releaseMs === 'number' ? opts.releaseMs : RELEASE_MS;
+  clearTimeout(releaseTimer);
+  releaseTimer = null;
+  held = wantHeld = busy = false;
+  before = null;
   front = '';
   forget();
 }
@@ -134,6 +215,8 @@ module.exports = {
   foreground: foreground,
   closed: closed,
   waiting: waiting,
-  samOpenedLastInput: samOpenedLastInput,
+  samLaunchedAsLast: samLaunchedAsLast,
+  holdLastInput: holdLastInput,
+  releaseLeftOver: releaseLeftOver,
   forget: forget
 };

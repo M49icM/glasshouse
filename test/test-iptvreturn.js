@@ -21,7 +21,7 @@ function watch(app) {
   ret.foreground(app);
   on = { id: 'p1:c7', stoppedAgo: 0 };
 }
-var BACK = { app: IPTV, pl: 'p1', key: 'c7' };
+var BACK = { app: IPTV, params: { glasshouse: 'play', pl: 'p1', key: 'c7' } };
 
 start();
 watch(IPTV);
@@ -72,7 +72,7 @@ assert.deepEqual(ret.closed('youtube'), BACK);
 start();
 watch(HOME);
 ret.foreground('youtube', 400);
-assert.deepEqual(ret.closed('youtube'), { app: HOME, pl: 'p1', key: 'c7' }, 'played in Glasshouse Home itself');
+assert.deepEqual(ret.closed('youtube'), { app: HOME, params: BACK.params }, 'played in Glasshouse Home itself');
 console.log('  ✓ through Glasshouse Home, and from its own player');
 
 [[TV, 'youtube'], ['netflix', 'youtube'], ['netflix', HOME, 'youtube'], [HOME, TV, HOME, 'youtube'], [IPTV]].forEach(function (path) {
@@ -104,7 +104,7 @@ var HDMI = 'com.webos.app.hdmi1', T = Date.UTC(2026, 11, 26);
 var BY_SAM = { app_id: HDMI, caller_app_id: 'last_input_handler', mode: 'last_input' };
 ret.init({ playing: function () { return null; }, isPlayer: function () { return false; }, isLauncher: function () { return false; },
   isInput: function () { return false; }, now: function () { return T; }, systemLog: log });
-assert.strictEqual(ret.samOpenedLastInput(HDMI), null, 'no log');
+assert.strictEqual(ret.samLaunchedAsLast(HDMI), null, 'no log');
 [
   [samLine(T - 5, BY_SAM), true, 'sam, for an app that left'],
   [samLine(T - 5, BY_SAM) + 'another line\n', true, 'with other lines after it'],
@@ -114,8 +114,47 @@ assert.strictEqual(ret.samOpenedLastInput(HDMI), null, 'no log');
   ['no launch\n', null, 'none']
 ].forEach(function (c) {
   fs.writeFileSync(log, c[0]);
-  assert.strictEqual(ret.samOpenedLastInput(HDMI), c[1], c[2]);
+  assert.strictEqual(ret.samLaunchedAsLast(HDMI), c[1], c[2]);
 });
 fs.unlinkSync(log);
 console.log('  ✓ an input sam opened by itself is told from one someone chose');
-console.log('ALL test-iptvreturn.js assertions passed!');
+
+// The TV's last input, answered at once.
+var eim = { lastSourceId: 'HDMI_2', lastSourceAppId: 'com.webos.app.hdmi2', physicalLastSourceId: 'HDMI_2', physicalLastSourceAppId: 'com.webos.app.hdmi2' };
+function tvInput(uri, p, cb) {
+  if (/setLastInput$/.test(uri)) { eim.lastSourceId = p.type; eim.lastSourceAppId = p.appId; return cb({ returnValue: true }); }
+  cb(eim);
+}
+function initInput() {
+  ret.init({ playing: function () { return null; }, isPlayer: function () { return false; }, isLauncher: function () { return false; },
+    isInput: function () { return false; }, luna: tvInput, releaseMs: 5 });
+}
+function soon(fn) { setTimeout(fn, 15); }
+initInput();
+ret.holdLastInput(IPTV, true);
+assert.strictEqual(eim.lastSourceAppId, IPTV);
+ret.holdLastInput(IPTV, false);
+ret.holdLastInput(IPTV, true);
+soon(function () {
+  assert.strictEqual(eim.lastSourceAppId, IPTV, 'kept for the next app');
+  ret.holdLastInput(IPTV, false);
+  soon(function () {
+    assert.deepEqual([eim.lastSourceId, eim.lastSourceAppId], ['HDMI_2', 'com.webos.app.hdmi2'], 'put back');
+    ret.holdLastInput(IPTV, true);
+    ret.holdLastInput(IPTV, false);
+    eim.lastSourceId = 'HDMI_3';
+    eim.lastSourceAppId = 'com.webos.app.hdmi3';
+    soon(function () {
+      assert.strictEqual(eim.lastSourceAppId, 'com.webos.app.hdmi3', 'an input opened meanwhile stays the last one');
+      eim.lastSourceId = 'MVPD_IP';
+      eim.lastSourceAppId = IPTV;
+      initInput();
+      ret.releaseLeftOver(IPTV);
+      soon(function () {
+        assert.strictEqual(eim.lastSourceAppId, 'com.webos.app.hdmi2', 'left by a server that stopped');
+        console.log('  ✓ Glasshouse IPTV is the last input only while an app opened over it is in front');
+        console.log('ALL test-iptvreturn.js assertions passed!');
+      });
+    });
+  });
+});

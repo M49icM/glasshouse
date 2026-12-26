@@ -3660,9 +3660,13 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
       },
       now: function () { return clock; },
       iptvReopenMs: 5,
+      iptvReleaseMs: 5,
       systemLog: samLog,
       closesToInput: function () { return goesBack; },
-      iptv: { lastOnScreen: function () { return on; } }
+      iptv: {
+        lastOnScreen: function () { return on; }, revision: function () { return 0; }, rowItems: function () { return []; },
+        rowStatus: function () { return null; }, hasPlaylists: function () { return true; }
+      }
     });
   }
   begin('6.5.3');
@@ -3742,7 +3746,22 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
     life({ appId: 'com.webos.app.hdmi1', event: 'foreground' });
     assert.strictEqual(launches.length, c[1], 'HDMI 1 launched by ' + c[0]);
   });
-  fs.unlinkSync(samLog);
+  // Glasshouse IPTV is the last input meanwhile, so sam opens it itself, with nothing for the server to open.
+  function leftToIptv() {
+    life({ appId: 'com.tvweb.iptv', event: 'foreground' });
+    on = { id: 'p1:c7', stoppedAgo: 0 };
+    life({ appId: 'youtube.leanback.v4', event: 'foreground' });
+    fs.writeFileSync(samLog, new Date(clock).toISOString() + ' [1.5] user.info sam [] SAM NL_APP_LAUNCH_BEGIN ' +
+      JSON.stringify({ app_id: 'com.tvweb.iptv', caller_app_id: 'last_input_handler', mode: 'last_input' }) + '\n');
+    launches = [];
+    life({ appId: 'com.tvweb.iptv', event: 'launch' });
+  }
+  leftToIptv();
+  assert.deepEqual(launches, []);
+  home.catalogueReply(function (c) { assert.strictEqual(c.layout.iptvOpenLast, true, 'on the channel, not the guide'); }, { iptvOnly: true });
+  clock += 30000;
+  home.catalogueReply(function (c) { assert.strictEqual(c.layout.iptvOpenLast, false, 'for that opening only'); }, { iptvOnly: true });
+  life({ appId: 'com.tvweb.iptv', event: 'foreground' });
   // The server started with the channel already on.
   begin('6.5.3');
   foreground('com.tvweb.iptv');
@@ -3783,7 +3802,23 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
         life({ appId: 'com.tvweb.iptv', event: 'close', reason: 'powerOff' });
         wait(20, function () {
           assert.strictEqual(launches.length, 1, 'nor as the TV turns off');
-          done();
+          // Closing itself just as sam opens it, with the app back in front (a C1, webOS 6.5.3).
+          begin('6.5.3');
+          leftToIptv();
+          var held = '';
+          setTimeout(function () { held = tv.lastInput.lastSourceAppId; }, 1);
+          ['close', 'stop', 'foreground'].forEach(function (ev) { life({ appId: 'com.tvweb.iptv', event: ev }); });
+          life({ appId: 'youtube.leanback.v4', event: 'foreground' });
+          wait(20, function () {
+            assert.strictEqual(held, 'com.tvweb.iptv');
+            fs.unlinkSync(samLog);
+            assert.deepEqual(launches.map(function (p) { return p.params.key; }), ['c7'], 'opened again on the channel');
+            life({ appId: 'com.tvweb.iptv', event: 'foreground' });
+            wait(20, function () {
+              assert.strictEqual(tv.lastInput.lastSourceAppId, 'com.webos.app.hdmi2', 'the last input put back');
+              done();
+            });
+          });
         });
       });
     });
