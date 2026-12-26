@@ -403,6 +403,14 @@ var appLaunches = {};       // the first launch or splash of each app not yet in
 var STARTING_MS = 5000;
 // An app not in front this long after its launch never came; its next launch counts afresh.
 var LAUNCHED_MS = 30000;
+/*
+ * How long Glasshouse IPTV, opened again as an app over it closed, is not told
+ * that it is covered. Still running behind the app, it beat as it came back,
+ * before the TV had it in front, and closed itself (a C1, webOS 6.5.3: 40 ms
+ * after its launch, 110 ms before it was in front), and an input opened.
+ */
+var IPTV_RETURN_MS = 3000;
+var iptvReturnAt = 0;
 var SAVER_APP = 'com.webos.app.screensaver';
 /*
  * When tvpower began switching the TV off, 0 otherwise. Its steps keep state
@@ -5156,9 +5164,10 @@ function beat(body) {
   if (body && body.iptvApp === true) {
     var iptvSaver = powerState === 'Screen Saver' || !!(screensaversModule && screensaversModule.launchedShowing());
     var iptvInFront = foreground === IPTV_APP;
+    var opening = iptvReturnAt > 0 && nowMs() - iptvReturnAt < IPTV_RETURN_MS;
     if (iptvModule && typeof body.iptv === 'boolean') iptvModule.front(body.iptv && iptvInFront);
     return { ok: true, enabled: true, standalone: true, front: iptvInFront,
-             covered: iptvSaver || (!!foreground && foreground !== IPTV_APP),
+             covered: iptvSaver || (!opening && !!foreground && foreground !== IPTV_APP),
              saver: iptvSaver, build: pageBuild(), layoutVersion: layoutVersion(),
              sleeps: sleeps, screenOff: !powerActive };
   }
@@ -6411,6 +6420,7 @@ function init(opts) {
   overlays = {};
   startingApps = {};
   appLaunches = {};
+  iptvReturnAt = 0;
   switchingOffAt = 0;
   if (opts.Subscription && isStandalone() && lgHomeOpensOnClose()) {
     lifeSub = new opts.Subscription('com.webos.applicationManager/getAppLifeEvents', { subscribe: true }, null, {});
@@ -6465,6 +6475,7 @@ function appLifeEvent(r) {
   if (!powerActive || otherStarting()) return;
   if (channel && closeToLastInputOffered() && closesToInputFn()) {
     console.log('home: ' + id + ' closed; going back to the channel it was opened over');
+    iptvReturnAt = nowMs();
     return launch(channel.app, { glasshouse: 'play', pl: channel.pl, key: channel.key }, function (res) {
       if (!res || !res.ok) console.error('home: could not go back to the channel after ' + id + ' closed');
     });

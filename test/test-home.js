@@ -3659,12 +3659,15 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
       },
       now: function () { return clock; },
       closesToInput: function () { return goesBack; },
-      iptv: { lastOnScreen: function () { return on; } }
+      iptv: { lastOnScreen: function () { return on; }, front: function () {}, revision: function () { return 1; } }
     });
   }
   begin('6.5.3');
   assert.deepEqual(closeOver().map(function (p) { return [p.id, p.params]; }),
     [['com.tvweb.iptv', { glasshouse: 'play', pl: 'p1', key: 'c7' }]], 'opened as the app closes');
+  assert.strictEqual(home.beat({ iptvApp: true, iptv: true }).covered, false, 'still running behind the app, it is not told to close as it comes back');
+  clock += 3000;
+  assert.strictEqual(home.beat({ iptvApp: true, iptv: true }).covered, true, 'but is once it has not come to the front');
   closesFirst = true;
   assert.deepEqual(closeOver().length, 1, 'and where Glasshouse IPTV closes before the app is in front');
   closesFirst = false;
