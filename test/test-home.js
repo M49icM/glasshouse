@@ -3701,6 +3701,19 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
   goesBack = false;
   assert.deepEqual(closeOver(), [], 'not where an app does not close to the last input');
   goesBack = true;
+  // RetroArch quits without a close.
+  begin('6.5.3');
+  closeOver();
+  life({ appId: 'com.tvweb.iptv', event: 'foreground' });
+  on = { id: 'p1:c7', stoppedAgo: 0 };
+  launches = [];
+  ['launch', 'foreground', 'background'].forEach(function (ev) { life({ appId: 'com.retroarch', event: ev }); });
+  assert.deepEqual(launches, []);
+  life({ appId: 'com.retroarch', event: 'stop' });
+  assert.strictEqual(launches.length, 1, 'an app that only stops goes back as well');
+  closeOver();
+  life({ appId: 'netflix', event: 'stop' });
+  assert.strictEqual(launches.length, 1, 'and one that closes and stops goes back once');
   // The server started with the channel already on.
   begin('6.5.3');
   foreground('com.tvweb.iptv');
@@ -3725,9 +3738,25 @@ step('on webOS 5 and 6, an app opened over an IPTV channel goes back to it', fun
     closeOver();
     life({ appId: 'com.tvweb.iptv', event: 'close' });
     life({ appId: 'com.tvweb.iptv', event: 'launch' });
+    life({ appId: 'com.tvweb.iptv', event: 'foreground' });
     wait(20, function () {
       assert.strictEqual(launches.length, 1, 'not where its viewer closed it, nor where it had closed before the launch');
-      done();
+      closeOver();
+      life({ appId: 'com.tvweb.iptv', event: 'launch' });
+      life({ appId: 'com.tvweb.iptv', event: 'close' });
+      life({ appId: 'netflix', event: 'launch' });
+      life({ appId: 'netflix', event: 'foreground' });
+      wait(20, function () {
+        assert.strictEqual(launches.length, 1, 'nor over the app opened again meanwhile');
+        closeOver();
+        life({ appId: 'com.tvweb.iptv', event: 'launch' });
+        home.powerReply({ state: 'Active', processing: 'Request Power Off', onOff: 'off' });
+        life({ appId: 'com.tvweb.iptv', event: 'close', reason: 'powerOff' });
+        wait(20, function () {
+          assert.strictEqual(launches.length, 1, 'nor as the TV turns off');
+          done();
+        });
+      });
     });
   });
 });

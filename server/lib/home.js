@@ -411,6 +411,7 @@ var LAUNCHED_MS = 30000;
  * later. It is opened once more, REOPEN_MS on, when the old page has gone.
  */
 var goingBack = null;
+var lifeClosed = '';       // the app whose close came last, its stop still to come
 var REOPEN_MS = 700;
 var reopenMs = REOPEN_MS;
 var reopenTimer = null;
@@ -6419,6 +6420,7 @@ function init(opts) {
   if (lifeSub) lifeSub.stop();
   lifeSub = null;
   lifeFront = '';
+  lifeClosed = '';
   overlays = {};
   startingApps = {};
   appLaunches = {};
@@ -6447,6 +6449,8 @@ var OVER_LIVE_TV = { 'com.webos.app.livehbbtv': true };
 
 // An event of the app that is going back to its channel, or another app in front (goingBack).
 function followReturn(id, ev) {
+  // The app that closed can be named in front once more in between, but is launched only by someone.
+  if (ev === 'launch' && id !== IPTV_APP) clearTimeout(reopenTimer);
   var back = goingBack;
   if (!back) return;
   if (ev === 'foreground' || (ev === 'launch' && id !== back.app)) { goingBack = null; return; }
@@ -6456,7 +6460,7 @@ function followReturn(id, ev) {
   goingBack = null;
   clearTimeout(reopenTimer);
   reopenTimer = setTimeout(function () {
-    if (!powerActive || otherStarting() || (lifeFront !== back.app && lifeFront !== back.from)) return;
+    if (!powerActive || switchingOff() || otherStarting() || (lifeFront !== back.app && lifeFront !== back.from)) return;
     console.log('home: ' + back.app + ' closed as it was opened; opening the channel again');
     launch(back.app, back.params, function (res) {
       if (!res || !res.ok) console.error('home: could not open the channel again');
@@ -6483,12 +6487,16 @@ function appLifeEvent(r) {
   if (ev === 'foreground' && r.windowType === '_WEBOS_WINDOW_TYPE_OVERLAY') overlays[id] = true;
   else if (ev === 'foreground') {
     lifeFront = id;
+    lifeClosed = '';
     delete overlays[id];
     if (id !== SAVER_APP) iptvReturn.foreground(id, startedAgo);
     // LG's Home after a wake is seen only here (wakeFront).
     if (lgHomeAtWake(id) || isInputApp(id)) wakeSeen(id);
   }
-  if (ev !== 'close' || overlays[id] || id !== (lifeFront || foreground)) return;
+  // RetroArch, a native app, sent background and stop as it quit, and no close (a C1, webOS 6.5.3).
+  var stopped = ev === 'stop' && lifeClosed !== id;
+  if (ev === 'close') lifeClosed = id;
+  if ((ev !== 'close' && !stopped) || overlays[id] || id !== (lifeFront || foreground)) return;
   if (id === HOME_APP || isLgHome(id) || id === SAVER_APP) return;
   var channel = iptvReturn.closed(id, otherStarting(true));
   /*
@@ -6507,7 +6515,7 @@ function appLifeEvent(r) {
       if (!res || !res.ok) console.error('home: could not go back to the channel after ' + id + ' closed');
     });
   }
-  if (escaped || !readConfig().enabled) return;
+  if (stopped || escaped || !readConfig().enabled) return;
   if (closesToLastInput() && lastInputSetFn()) return;
   console.log('home: ' + id + ' closed (' + (r.reason || 'no reason') + '); opening Glasshouse Home before LG\'s Home');
   launch(HOME_APP, null, function (res) {
