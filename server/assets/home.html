@@ -5523,6 +5523,8 @@ html[lang="vi"] #srcTitle,html[lang="vi"] #plMode,html[lang="vi"] #pvMode,html[l
   var iptvAppSeenFront = false, iptvAppStarted = Date.now(), IPTV_APP_FRONT_WAIT_MS = 10000;
   // Shown before its relaunch arrives, the page has nothing open or asked for yet.
   var IPTV_APP_ASK_WAIT_MS = 2000;
+  // A timer or an answer from the server this late: the TV held the page still meanwhile.
+  var IPTV_APP_HELD_MS = 2000;
   var beatGen = 0, beatDueAt = 0;
   function iptvAppBack() {
     beatGen++;
@@ -7230,10 +7232,10 @@ html[lang="vi"] #srcTitle,html[lang="vi"] #plMode,html[lang="vi"] #pvMode,html[l
   }
 
   function beat(onReturn) {
-    // Long overdue: the page was held still.
-    if (iptvAppMode && beatDueAt && Date.now() - beatDueAt > BEAT_MS) iptvAppBack();
+    // Overdue: the page was held still.
+    if (iptvAppMode && beatDueAt && Date.now() - beatDueAt > IPTV_APP_HELD_MS) iptvAppBack();
     scheduleBeat(BEAT_MS);
-    var gen = beatGen;
+    var gen = beatGen, sentAt = Date.now();
     // With no usable catalogue, let the server's ten-second watchdog recover Home.
     if (!data || !layout) return;
     // Whether the page has the keyboard: after a wake on webOS 11 it can be
@@ -7247,7 +7249,9 @@ html[lang="vi"] #srcTitle,html[lang="vi"] #plMode,html[lang="vi"] #pvMode,html[l
         beatFails = 0;
         if (iptvAppMode) {
           if (r.reload) return reloadPage();
-          // Sent before the app was opened again: it says what was in front then.
+          // Sent before the app was opened again, or before the page was held
+          // still, where the answer is read first of all: it says what was in front then.
+          if (Date.now() - sentAt > IPTV_APP_HELD_MS) iptvAppBack();
           if (gen !== beatGen) return;
           if (r.front) iptvAppSeenFront = true;
           var behind = r.covered && !r.saver && (iptvAppSeenFront || Date.now() - iptvAppStarted > IPTV_APP_FRONT_WAIT_MS);
