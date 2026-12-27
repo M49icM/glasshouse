@@ -123,6 +123,8 @@ var INPUT_BAR = 'com.tvweb.inputbar';
 var HOME_BAR = 'com.tvweb.homebar';
 var HA_BAR = 'com.tvweb.habar';
 var SETTINGS_BAR = 'com.tvweb.settingsbar';
+// The small TV window (lib/pip.js), opened and closed by the same press.
+var PIP = 'com.tvweb.pip';
 var INPUT_BAR_DIR = '/media/developer/apps/usr/palm/applications/' + INPUT_BAR;
 var HOME_BAR_DIR = '/media/developer/apps/usr/palm/applications/' + HOME_BAR;
 // The separate app earlier Glasshouse Home builds installed, now removed; a key
@@ -536,6 +538,10 @@ var haBarKeptFn = function () { return false; };
 var settingsBarAppFn = null;
 var settingsBarAllowedFn = function () { return false; };
 var settingsBarKeySetFn = null;
+var pipAppFn = null;
+var pipAllowedFn = function () { return false; };
+// Whether the input bar's tile needs the window's app, whatever the keys do.
+var pipKeptFn = function () { return false; };
 // Whether the bar's app can be put on this TV and kept loaded, which the brightness keys' on-screen level needs.
 function barAvailable() { return !!barAppFn && barAllowedFn(); }
 var inputNames = null;
@@ -647,6 +653,9 @@ function init(opts) {
   settingsBarAppFn = typeof opts.settingsBarApp === 'function' ? opts.settingsBarApp : null;
   settingsBarAllowedFn = typeof opts.settingsBarAllowed === 'function' ? opts.settingsBarAllowed : function () { return false; };
   settingsBarKeySetFn = typeof opts.onSettingsBarKey === 'function' ? opts.onSettingsBarKey : null;
+  pipAppFn = typeof opts.pipApp === 'function' ? opts.pipApp : null;
+  pipAllowedFn = typeof opts.pipAllowed === 'function' ? opts.pipAllowed : function () { return false; };
+  pipKeptFn = typeof opts.pipKept === 'function' ? opts.pipKept : function () { return false; };
   inputNames = opts.inputNames || {};
   if (opts.stateDir) stateDir = opts.stateDir;
   handBackCodes = null;
@@ -2039,6 +2048,9 @@ function filterSource() {
     // at: as a key it could not be told from the Right button's.
     '        if (!glasshouseInputBarPressCloses) { if (!autoRepeat) global.sendKeyToFocusWindow(Qt.Key_Right, pressed, 106); }',
     '        else if (pressed && !autoRepeat) applicationManager.launch(id, glasshouseInputBarParams());',
+    '    } else if (id === ' + JSON.stringify(PIP) + ') {',
+    // With the press's number, as webOS 4.4.3 hands the page a relaunch twice.
+    '        if (pressed && !autoRepeat) applicationManager.launch(id, JSON.stringify({ "press": ++glasshouseBarPress }));',
     '    } else if (pressed && !autoRepeat && id) {',
     '        console.info("glasshouse keyfilter: key", key, "opens", id);',
     // Home opened as the Home key opens it, so Glasshouse Home opens as Home;
@@ -3752,6 +3764,7 @@ function barChoices(native) {
   // Opened as the Home key opens it when it is the launcher, with a press number.
   if (!native && !!homeBarAppFn && homeBarAllowedFn()) out.push({ id: HOME_BAR, title: msg('srv.remoteKeys.homeBar', 'Glasshouse Bar'), kind: 'app' });
   if (!native && !!settingsBarAppFn && (settingsBarAllowedFn() || opensSettingsBar())) out.push({ id: SETTINGS_BAR, title: msg('srv.remoteKeys.settingsBar', 'Glasshouse Settings'), kind: 'app' });
+  if (!native && !!pipAppFn && (pipAllowedFn() || opensPip())) out.push({ id: PIP, title: msg('srv.remoteKeys.pip', 'Small TV window'), kind: 'app' });
   if (!!haBarAppFn && (haBarAllowedFn() || opensHaBar())) out.push({ id: HA_BAR, title: msg('srv.remoteKeys.haBar', 'Home Assistant bar'), kind: 'app' });
   return out;
 }
@@ -3838,12 +3851,20 @@ function dropSettingsBarIfUnused(hadBar) {
   });
 }
 
+// The small TV window's app, removed once no key and no tile opens it.
+function dropPipIfUnused(had) {
+  if (!had || opensPip() || !pipAppFn || pipKeptFn()) return;
+  pipAppFn('remove', function (r) {
+    if (!r || !r.ok) console.log('remotekeys: could not remove the small TV window\'s app: ' + ((r && r.error) || 'no answer'));
+  });
+}
+
 // The apps a key can open: those on the Home screen, by title.
 function appChoices(apps) {
   var seen = {};
   return (apps || []).filter(function (a) {
     if (!a || !a.id || seen[a.id] || a.visible === false) return false;
-    if (a.id === LIVE_TV || a.id === HA_BAR || a.id === SETTINGS_BAR || /^com\.webos\.app\.(hdmi|container)/.test(a.id)) return false;
+    if (a.id === LIVE_TV || a.id === HA_BAR || a.id === SETTINGS_BAR || a.id === PIP || /^com\.webos\.app\.(hdmi|container)/.test(a.id)) return false;
     // An add-on is offered as one (addonChoices), which a revoked one is not.
     if (a.id.indexOf(ADDON_APP_PREFIX) === 0) return false;
     seen[a.id] = true;
@@ -4171,6 +4192,11 @@ function setOfferedKey(def, action, id, kind, cb, hold) {
   // A press can take the key's hold away with it (fittingHolds), so both count as they were.
   var had = [map[def.key], holds[def.key]];
   var hadBar = had.some(needsBarApp), hadHomeBar = had.indexOf(HOME_BAR) !== -1, hadHaBar = had.indexOf(HA_BAR) !== -1, hadSettingsBar = had.indexOf(SETTINGS_BAR) !== -1;
+  var hadPip = had.indexOf(PIP) !== -1, answer = cb;
+  cb = function (r) {
+    if (r && r.ok) dropPipIfUnused(hadPip);
+    answer(r);
+  };
   if (hold && (kind !== 'filter' || !canHold(def, Object.prototype.hasOwnProperty.call(map, def.key) ? map[def.key] : undefined))) {
     return cb({ ok: false, error: msg('srv.remoteKeys.noHold', 'Holding this button cannot be set') });
   }
@@ -4269,6 +4295,12 @@ function setOfferedKey(def, action, id, kind, cb, hold) {
           store();
         });
       }
+      if (id === PIP && pipAppFn) {
+        return pipAppFn('install', function (r) {
+          if (!r || !r.ok) return cb({ ok: false, error: msg('srv.pip.install', 'The small TV window could not be put on the TV. Try again in a moment.') });
+          store();
+        });
+      }
       // The guide's own app is put on the TV first where it never was.
       if (id === HOME_GUIDE && (kind === 'filter' || kind === 'native') && homeGuideAppFn()) {
         return homeGuidePrepareFn(function (ok) {
@@ -4292,6 +4324,7 @@ function resetKeys(cb) {
       dropHomeBarIfUnused(opened.indexOf(HOME_BAR) !== -1);
       dropHaBarIfUnused(opened.indexOf(HA_BAR) !== -1);
       dropSettingsBarIfUnused(opened.indexOf(SETTINGS_BAR) !== -1);
+      dropPipIfUnused(opened.indexOf(PIP) !== -1);
     }
     cb(r);
   }, undefined, undefined, {}, false);
@@ -4621,19 +4654,21 @@ function restoreKeys(done, native) {
   var homeBarGoes = (opensHomeBar() || fs.existsSync(HOME_BAR_DIR)) && !homeBarLauncherFn();
   var haBarGoes = opensHaBar() && !haBarKeptFn();
   var settingsBarGoes = opensSettingsBar();
+  var pipGoes = opensPip() || pipKeptFn();
   function cb(ok) {
     if (ok) {
       followColorButtons({});
       followChannelButtons({});
       followScreenshotKeys({});
     }
-    if (!lunaFn || (!barThere && !homeBarGoes && !haBarGoes && !settingsBarGoes)) return done(ok);
-    var left = (barThere ? 1 : 0) + (homeBarGoes ? 1 : 0) + (haBarGoes ? 1 : 0) + (settingsBarGoes ? 1 : 0);
+    if (!lunaFn || (!barThere && !homeBarGoes && !haBarGoes && !settingsBarGoes && !pipGoes)) return done(ok);
+    var left = (barThere ? 1 : 0) + (homeBarGoes ? 1 : 0) + (haBarGoes ? 1 : 0) + (settingsBarGoes ? 1 : 0) + (pipGoes ? 1 : 0);
     var one = function () { if (--left === 0) done(ok); };
     if (barThere) lunaFn('com.webos.appInstallService/dev/remove', { id: INPUT_BAR }, one);
     if (homeBarGoes) lunaFn('com.webos.appInstallService/dev/remove', { id: HOME_BAR }, one);
     if (haBarGoes) lunaFn('com.webos.appInstallService/dev/remove', { id: HA_BAR }, one);
     if (settingsBarGoes) lunaFn('com.webos.appInstallService/dev/remove', { id: SETTINGS_BAR }, one);
+    if (pipGoes) lunaFn('com.webos.appInstallService/dev/remove', { id: PIP }, one);
   }
   if (native || fs.existsSync(lgFile()) || guidePatch.holdsKeys()) {
     if (!lunaFn) return cb(false);
@@ -4714,6 +4749,11 @@ function opensSettingsBar() {
   return idsInUse().indexOf(SETTINGS_BAR) !== -1;
 }
 
+// Whether a key is set to open the small TV window (lib/pip.js).
+function opensPip() {
+  return idsInUse().indexOf(PIP) !== -1;
+}
+
 module.exports = {
   init: init,
   screenshotsChanged: screenshotsChanged,
@@ -4727,6 +4767,7 @@ module.exports = {
   homeTvChanged: homeTvChanged,
   opensHaBar: opensHaBar,
   opensSettingsBar: opensSettingsBar,
+  opensPip: opensPip,
   hasCustomKeys: function () { return idsInUse().length > 0; },
   dropInputBar: dropInputBar,
   availabilityChanged: availabilityChanged,

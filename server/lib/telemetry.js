@@ -1769,6 +1769,7 @@ var GLASSHOUSE_PROCESSES = {
   'com.tvweb.inputbar': 'Glasshouse Input Bar',
   'com.tvweb.iptv': 'Glasshouse IPTV',
   'com.tvweb.hacamera': 'Glasshouse Camera',
+  'com.tvweb.pip': 'Glasshouse small TV window',
   'com.tvweb.homeinput': 'Glasshouse Home input'
 };
 

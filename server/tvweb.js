@@ -109,6 +109,7 @@ var homebar = require('./lib/homebar');
 var barPress = require('./lib/barpress');
 var haBar = require('./lib/habar');
 var settingsBar = require('./lib/settingsbar');
+var pip = require('./lib/pip');
 var overlayRetire = require('./lib/overlay-retire');
 var recommended = require('./lib/recommended');
 var clockFormat = require('./lib/clock');
@@ -901,6 +902,9 @@ remoteKeys.init({ cecLog: cecVolume.hasLog, cecMonitor: cecDevice.available, son
   settingsBarAllowed: function () { return settingsBar.allowed(); },
   settingsBarApp: function (action, cb) { tvApp(action, cb, 'settingsbar-app'); },
   onSettingsBarKey: function () { settingsBar.poke(); },
+  pipAllowed: function () { return pip.available(); },
+  pipApp: function (action, cb) { tvApp(action, cb, 'pip-app'); },
+  pipKept: function () { return pip.tileOn(); },
   // The receiver's volume bar switched on or off on the Audio tab.
   speakerBarChanged: function () { speakerBar.refresh(); },
   speakerOverlay: function (level, cb) { volumeOverlay.show(level, false, cb); },
@@ -1031,6 +1035,16 @@ settingsBar.init({
   clockHour12: clockFormat.hour12,
   inputNames: telemetry.inputNameMap,
   on: barsWanted
+});
+
+// A small window with a TV channel over the app in front, opened by a key or the input bar.
+pip.init({
+  stateDir: __dirname,
+  iptv: iptv,
+  allowed: function () { return inputBar.allowed(); },
+  app: function (action, cb) { tvApp(action, cb, 'pip-app'); },
+  key: remoteKeys.opensPip,
+  foreground: function () { return (liveState.state.snapshot().application || {}).app || ''; }
 });
 
 recommended.init({
@@ -1757,6 +1771,7 @@ routes.init({
   pointer: pointer,
   inputBar: inputBar,
   settingsBar: settingsBar,
+  pip: pip,
   recommended: recommended,
   inputBanner: inputBanner,
   inputApps: inputApps,
@@ -1993,6 +2008,9 @@ if (CLI_MODE) {
                   tvApp('refresh', function (r8) {
                     if (r8 && r8.refreshed && r8.ok) console.log('settingsbar: app refreshed to current release');
                     settingsBar.poke();
+                    tvApp('refresh', function (r9) {
+                      if (r9 && r9.refreshed && r9.ok) console.log('pip: app refreshed to current release');
+                    }, 'pip-app');
                     // Where a build put the bars in one shared app, theirs come back.
                     overlayRetire.run({ luna: luna, app: tvApp, haBarWanted: remoteKeys.opensHaBar }, function (r) {
                       if (!r.installed.length) return;

@@ -148,6 +148,8 @@ var volumeOverlayModule = require('./volumeoverlay');
 var haBarModule = null;
 /** @type {typeof import('./settingsbar') | null} */
 var settingsBarModule = null;
+/** @type {typeof import('./pip') | null} */
+var pipModule = null;
 /** @type {typeof import('./recommended') | null} */
 var recommendedModule = null;
 /** @type {typeof import('./inputbar')} */
@@ -2129,6 +2131,7 @@ function init(opts) {
   if (opts.haEntity) haEntityModule = opts.haEntity;
   if (opts.haBar) haBarModule = opts.haBar;
   if (opts.settingsBar) settingsBarModule = opts.settingsBar;
+  if (opts.pip) pipModule = opts.pip;
   if (opts.recommended) recommendedModule = opts.recommended;
   if (opts.inputBar) inputBarModule = opts.inputBar;
   if (opts.inputBanner) inputBannerModule = opts.inputBanner;
@@ -2284,6 +2287,7 @@ function init(opts) {
     servicesModule: servicesModule,
     setNetworkAccess: setNetworkAccess,
     settingsBarModule: settingsBarModule,
+    pipModule: pipModule,
     setupState: setupState,
     sideloadRefused: sideloadRefused,
     sideloadVia: sideloadVia,

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glasshouse small TV window</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font-family:sans-serif;color:#fff}
+#v{position:absolute;width:480px;height:270px}
+.small #v{width:384px;height:216px}
+.large #v{width:640px;height:360px}
+.bottom-right #v{right:48px;bottom:48px}
+.bottom-left #v{left:48px;bottom:48px}
+.top-right #v{right:48px;top:48px}
+.top-left #v{left:48px;top:48px}
+#say{position:absolute;right:48px;bottom:48px;max-width:640px;padding:20px 28px;border-radius:20px;background:#1b1d20;font-size:26px;line-height:1.35;display:none}
+.saying #say{display:block}
+.saying #v{display:none}
+</style>
+</head>
+<body>
+<video id="v" muted></video>
+<div id="say"></div>
+<script>
+/*
+ * The small TV window (lib/pip.js): opened by a key or the input bar's tile,
+ * closed by the same launch again. The app's own page rather than one the
+ * server serves, as the input bar's is: on a C1 (webOS 6.5) WebAppMgr
+ * suspended a page the app went on to. Strict ES5: the TV's own browser runs it.
+ */
+(function () {
+  // Filled in with the dashboard's port when the app is installed.
+  var PORT = 8080;                // tvweb:port
+  var BASE = 'http://localhost:' + PORT;
+  var ASK_MS = 1000;
+  var SAY_MS = 5000;
+  var START_MS = 12000;
+  // Without an answer for this many asks in a row, the server is gone.
+  var MISSES = 10;
+  var RETRIES = 3, RETRY_MS = 2000;
+  var FOCUS_MS = 700, FOCUS_TRIES = 6;
+  var v = document.getElementById('v');
+  var sys = window.webOSSystem || window.PalmSystem || {};
+  var closing = false, playing = false, tries = 0, misses = 0, focusTries = 0, startTimer = null;
+  var openedAt = Date.now(), seenPress = params().press || 0;
+
+  function params() {
+    try { return JSON.parse((window.PalmSystem && window.PalmSystem.launchParams) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function get(url, cb) {
+    var x = new XMLHttpRequest();
+    x.open('GET', BASE + url + (url.indexOf('?') === -1 ? '?' : '&') + 't=' + Date.now(), true);
+    x.timeout = 5000;
+    x.onload = function () { var j = null; try { j = JSON.parse(x.responseText); } catch (e) {} cb(j); };
+    x.onerror = x.ontimeout = function () { cb(null); };
+    x.send();
+  }
+  function note(text) {
+    get('/api/pip/note?text=' + encodeURIComponent(text + ' after ' + (Date.now() - openedAt)), function () {});
+  }
+  function clearVideo() {
+    clearTimeout(startTimer);
+    v.onerror = v.onplaying = v.onended = null;
+    try { v.pause(); } catch (e) {}
+    while (v.firstChild) v.removeChild(v.firstChild);
+    v.removeAttribute('src');
+    try { v.load(); } catch (e) {}
+  }
+  function close(why) {
+    if (closing) return;
+    closing = true;
+    note('closed: ' + why);
+    clearVideo();
+    // The note's request goes out first.
+    setTimeout(function () { window.close(); }, 60);
+  }
+  function say(text) {
+    document.getElementById('say').textContent = text;
+    document.body.className = 'saying';
+    setTimeout(function () { close('message'); }, SAY_MS);
+  }
+
+  /*
+   * The keys stay with the app under the window: RetroArch pauses its game
+   * without them (pause_nonactive). On a C1 (webOS 6.5.3) "false" set once left
+   * them here, and "true" and then "false" 0.7 s later gave them back.
+   */
+  function needFocus(on) {
+    try { sys.window.setProperty('needFocus', on ? 'true' : 'false'); } catch (e) {}
+  }
+  function giveBackKeys() {
+    if (closing || !document.hasFocus()) return;
+    if (focusTries++ >= FOCUS_TRIES) return note('keys not given back');
+    needFocus(true);
+    setTimeout(function () {
+      needFocus(false);
+      setTimeout(giveBackKeys, FOCUS_MS);
+    }, FOCUS_MS);
+  }
+
+  function place(r) {
+    document.body.className = r.corner + ' ' + r.size;
+  }
+  function again(why) {
+    if (closing) return;
+    clearVideo();
+    playing = false;
+    if (tries++ >= RETRIES) return close('no picture, ' + why);
+    note('again: ' + why);
+    setTimeout(open, RETRY_MS);
+  }
+  function play(r) {
+    place(r);
+    v.muted = v.defaultMuted = true;
+    v.onplaying = function () {
+      clearTimeout(startTimer);
+      if (!playing) note('playing');
+      playing = true;
+      tries = 0;
+    };
+    v.onended = function () { again('ended'); };
+    v.onerror = function () { again('error ' + (v.error ? v.error.code : 0)); };
+    startTimer = setTimeout(function () { again('not started'); }, START_MS);
+    var url = r.url.charAt(0) === '/' ? BASE + r.url : r.url;
+    if (r.type) {
+      var s = document.createElement('source');
+      s.setAttribute('type', r.type);
+      s.setAttribute('src', url);
+      s.onerror = function () { again('source'); };
+      v.appendChild(s);
+    } else v.src = url;
+    v.load();
+    var started = v.play();
+    if (started && started.then) started.then(null, function () {});
+  }
+  function open() {
+    if (closing) return;
+    get('/api/pip/open', function (r) {
+      if (closing) return;
+      if (!r) return again('no answer');
+      if (!r.ok) return r.text ? say(r.text) : close('refused');
+      play(r);
+    });
+  }
+  function ask() {
+    if (closing) return;
+    get('/api/pip/state', function (r) {
+      if (closing) return;
+      if (!r) { if (++misses >= MISSES) return close('server gone'); }
+      else {
+        misses = 0;
+        if (!r.stay && document.body.className !== 'saying') return close('video in front');
+        if (r.stay && playing) place(r);
+      }
+      setTimeout(ask, ASK_MS);
+    });
+  }
+
+  document.addEventListener('webOSRelaunch', function (e) {
+    var p = e && e.detail && typeof e.detail === 'object' ? e.detail : params();
+    // webOS 4.4.3 hands the page one relaunch twice, and the first launch can come as one too.
+    if (p.press && p.press === seenPress) return;
+    seenPress = p.press || seenPress;
+    close('pressed again');
+  });
+  // Back, where the window has the keys after all.
+  document.addEventListener('keydown', function (e) {
+    if (e.keyCode === 461 || e.keyCode === 8) close('back');
+  });
+  window.addEventListener('focus', function () { setTimeout(giveBackKeys, FOCUS_MS); });
+
+  needFocus(false);
+  if (sys.activate) sys.activate();
+  setTimeout(giveBackKeys, FOCUS_MS);
+  open();
+  setTimeout(ask, ASK_MS);
+})();
+</script>
+</body>
+</html>

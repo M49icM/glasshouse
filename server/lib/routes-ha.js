@@ -39,6 +39,8 @@ var screensaversModule = null;
 var send = null;
 /** @type {typeof import('./settingsbar') | null} */
 var settingsBarModule = null;
+/** @type {typeof import('./pip') | null} */
+var pipModule = null;
 var validateHaSettings = null;
 var writeSettings = null;
 
@@ -67,6 +69,7 @@ function init(ctx) {
   if (ctx.screensaversModule !== undefined) screensaversModule = ctx.screensaversModule;
   if (ctx.send !== undefined) send = ctx.send;
   if (ctx.settingsBarModule !== undefined) settingsBarModule = ctx.settingsBarModule;
+  if (ctx.pipModule !== undefined) pipModule = ctx.pipModule;
   if (ctx.validateHaSettings !== undefined) validateHaSettings = ctx.validateHaSettings;
   if (ctx.writeSettings !== undefined) writeSettings = ctx.writeSettings;
 }
@@ -390,6 +393,28 @@ function handleHaAndBarsRoute(req, res, u, pathname) {
         send(res, r && r.ok ? 200 : 502, JSON.stringify(r || { ok: false, error: 'failed' }));
       });
     });
+  }
+
+  // The small TV window's own page (lib/pip.js): the answers can hold a play link with a login, so the TV alone.
+  if (/^\/api\/pip\/(open|state|note)$/.test(pathname) && req.method === 'GET' && pipModule) {
+    if (!fromTV(req)) return send(res, 403, JSON.stringify({ ok: false, error: 'forbidden' }));
+    if (pathname === '/api/pip/state') return send(res, 200, JSON.stringify(pipModule.state()));
+    if (pathname === '/api/pip/open') return pipModule.open(function (r) { send(res, 200, JSON.stringify(r)); });
+    pipModule.note(u.query.text);
+    return send(res, 200, JSON.stringify({ ok: true }));
+  }
+  if (pathname === '/api/pip' && pipModule) {
+    if (!authed(u.query, req)) return send(res, 401, JSON.stringify({ ok: false, error: 'unauthorized' }));
+    var sendPip = function (r) {
+      if (r.ok) r.writable = !!config.allowControl;
+      send(res, 200, JSON.stringify(r));
+    };
+    if (req.method === 'GET') return sendPip(pipModule.summary());
+    if (req.method !== 'POST') return send(res, 405, JSON.stringify({ ok: false, error: 'method not allowed' }));
+    if (!config.allowControl) {
+      return send(res, 403, JSON.stringify({ ok: false, error: msg('srv.controlsOff', 'controls disabled in config') }));
+    }
+    return readJsonBody(req, res, function (body) { pipModule.set(body, sendPip); });
   }
 
   if (pathname === '/api/settingsbar' && req.method === 'GET' && settingsBarModule) {

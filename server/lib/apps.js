@@ -173,6 +173,7 @@ var PROTECTED_APP_IDS = {
   'com.tvweb.hacamera': true,
   'com.tvweb.habar': true,
   'com.tvweb.settingsbar': true,
+  'com.tvweb.pip': true,
   'com.tvweb.iptv': true,
   'com.tvweb.wakefocus': true,
   'com.tvweb.homeinput': true,

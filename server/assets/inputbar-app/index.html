@@ -477,6 +477,11 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
       kindText: words.backTo || 'Back to',
       icon: '<i class="dico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L3 10l6 6M3 10h12a5 5 0 0 1 0 10h-3"/></svg></i>' };
   }
+  // The small TV window (lib/pip.js), last on the bar. Only OK opens or closes it: it is no input to switch to.
+  function pipTile(name) {
+    return { id: 'pip', kind: 'pip', name: name,
+      icon: '<i class="dico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2"/><rect x="12" y="12" width="7" height="5" rx=".8" fill="currentColor"/></svg></i>' };
+  }
   var tileNodes = [], lastMove = 0;
   function tileClass(i) {
     return 'tile' + (i === focus ? ' focus' : '') + (isOn(list[i]) ? ' now' : '');
@@ -527,7 +532,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     }
     stillThere();
     // Switch on OK (Inputs tab): stepping only picks an input (#1532).
-    if (byKey && !switchOnOk && !list[focus].previous && !isSoleOn(list[focus])) switchTimer = setTimeout(choose, SWITCH_MS);
+    if (byKey && !switchOnOk && !list[focus].previous && list[focus].kind !== 'pip' && !isSoleOn(list[focus])) switchTimer = setTimeout(choose, SWITCH_MS);
   }
   function choose() {
     clearTimeout(switchTimer);
@@ -535,6 +540,10 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     if (!d || isSoleOn(d)) return close();
     clearTimeout(idle);
     stopDrawingAgain();
+    if (d.kind === 'pip') {
+      callService('luna://com.webos.applicationManager/launch', { id: 'com.tvweb.pip', params: { press: Date.now() } }, function () {});
+      return close();
+    }
     launchInput(d, close);
     // The switch happens on the TV whether or not the answer gets back here.
     setTimeout(close, 1200);
@@ -758,6 +767,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
     var previousEnabled = !!(cat.layout && cat.layout.inputBarPrevious);
     var back = previousEnabled && previousTile(now, fresh, cat.apps, words);
     if (back) fresh.unshift(back);
+    if (cat.pip) fresh.push(pipTile(cat.pip));
     if (!fresh.length) return close();
     var port = now && now.kind === 'input' ? now.port : (now && now.kind === 'channel' ? 'tuner' : now && now.kind === 'app' ? now.appId : null);
     var devs = now && now.kind === 'input' && Array.isArray(now.devices) ? now.devices : null;

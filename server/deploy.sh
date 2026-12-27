@@ -85,6 +85,7 @@ assets/wakefocus-app/appinfo.json assets/wakefocus-app/index.html assets/wakefoc
 assets/nowplaying/GlasshouseNowPlaying.qml assets/nowplaying/nowplaying-web.js lib/nowplaying.js \
 assets/habar-app/assets/icon80.png assets/habar-app/assets/icon130.png \
 assets/settingsbar-app/assets/icon80.png assets/settingsbar-app/assets/icon130.png \
+assets/pip-app/appinfo.json assets/pip-app/index.html assets/pip-app/packageinfo.json assets/pip-app/assets/icon80.png assets/pip-app/assets/icon130.png lib/pip.js \
 assets/home-early.js lib/boothook.js assets/home-app/appinfo.json assets/home-app/index.html assets/home-app/packageinfo.json \
 assets/home-app/assets/icon80.png assets/home-app/assets/icon130.png \
 assets/home-input-app/appinfo.json assets/home-input-app/index.html assets/home-input-app/packageinfo.json \

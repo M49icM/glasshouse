@@ -6,6 +6,7 @@ let inputsCat = null;
 let inputsSaving = false;
 let inputsTopView = 'inputs';
 let inputsAllowCommunity = false;
+let pipData = null;
 
 function setInputsTopView(view) {
   inputsTopView = view === 'community' && inputsAllowCommunity ? 'community' : 'inputs';
@@ -36,17 +37,19 @@ function syncInputsTopView(allow) {
 async function loadInputs() {
   // The remote keys say whether a key opens the input bar; the Apps data has them.
   if (!appsData) loadApps();
-  const [info, cat] = await Promise.all([
+  const [info, cat, pip] = await Promise.all([
     fetch(api('/api/inputs'), { cache: 'no-store' }).then(r => r.json()).catch(() => null),
-    homeGet('/api/home/catalogue').catch(() => null)
+    homeGet('/api/home/catalogue').catch(() => null),
+    homeGet('/api/pip').catch(() => null)
   ]);
+  pipData = pip && pip.ok ? pip : null;
   inputsData = info && info.ok ? info : null;
   if (!inputsSaving) inputsCat = cat;
   renderInputs();
 }
 
 function renderInputs() {
-  const shown = [renderInputBar(), renderInputList(), renderNoSignal(), renderInputBanner()];
+  const shown = [renderInputBar(), renderPip(), renderInputList(), renderNoSignal(), renderInputBanner()];
   q('inputs-none').hidden = shown.some(Boolean);
 }
 
@@ -294,6 +297,36 @@ function renderInputBar() {
     <div class="prot-status">${renderToggle({ id: 'inputs-bar-previous', cls: previous ? 'good' : 'idle', label: previous ? t('common.on', 'On') : t('common.off', 'Off'),
       on: previous, disabled: !writable, onclick: `inputsSave({ inputBarPrevious: ${!previous} })` })}</div></div>`;
   return true;
+}
+
+// The small TV window (lib/pip.js): its tile on the input bar, its corner and its size.
+function renderPip() {
+  const show = !!(pipData && pipData.available);
+  q('inputs-grp-pip').hidden = !show;
+  if (!show) return false;
+  const { tile, corner, size } = pipData, off = pipData.writable ? '' : 'disabled';
+  const select = (id, field, value, choices) => `<select id="${id}" class="pill-sel" ${off} onchange="pipSave({ ${field}: this.value })">` +
+    choices.map(([v, label]) => `<option value="${v}"${v === value ? ' selected' : ''}>${esc(label)}</option>`).join('') + '</select>';
+  q('inputs-pip-opts').innerHTML = `<div class="prot-row">
+    <div class="prot-main"><div class="prot-title">${esc(t('inputs.pip.tile', 'Tile on the input bar'))}</div>
+      <div class="prot-desc">${esc(t('inputs.pip.tileDesc', 'The last tile on Glasshouse Input bar opens and closes the window. Press OK on it.'))}</div></div>
+    <div class="prot-status">${renderToggle({ id: 'inputs-pip-tile', cls: tile ? 'good' : 'idle', label: tile ? t('common.on', 'On') : t('common.off', 'Off'),
+      on: tile, disabled: !pipData.writable, onclick: `pipSave({ tile: ${!tile} })` })}</div></div>
+    <div class="prot-row">
+    <div class="prot-main"><div class="prot-title"><label for="inputs-pip-corner">${esc(t('inputs.pip.corner', 'Corner'))}</label></div></div>
+    <div class="prot-status">${select('inputs-pip-corner', 'corner', corner, [
+      ['bottom-right', t('inputs.pip.bottomRight', 'Bottom right')], ['bottom-left', t('inputs.pip.bottomLeft', 'Bottom left')],
+      ['top-right', t('inputs.pip.topRight', 'Top right')], ['top-left', t('inputs.pip.topLeft', 'Top left')]])}</div></div>
+    <div class="prot-row">
+    <div class="prot-main"><div class="prot-title"><label for="inputs-pip-size">${esc(t('inputs.pip.size', 'Size'))}</label></div></div>
+    <div class="prot-status">${select('inputs-pip-size', 'size', size, [
+      ['small', t('inputs.pip.small', 'Small')], ['medium', t('inputs.pip.medium', 'Medium')], ['large', t('inputs.pip.large', 'Large')]])}</div></div>`;
+  return true;
+}
+
+async function pipSave(patch) {
+  try { await homePost('/api/pip', patch); } catch (e) { showErr(e.message); }
+  loadInputs();
 }
 
 async function setInputKey(ours) {

@@ -5658,5 +5658,22 @@
  "tv.update.whatsNew.more.hint": {"text": "Die Hinweise dazu stehen auf GitHub, unter den Releases von Glasshouse.", "from": "Their notes are on GitHub, under Glasshouse’s releases."},
  "tv.viewOnly": {"text": "Nur Ansicht", "from": "View only"},
  "srv.home.myPage": {"text": "Meine Seite", "from": "My Page"},
- "srv.home.myPage.desc": {"text": "Die Vollbildseite links neben dem Haupt-Home-Bildschirm.", "from": "The full-screen page to the left of the main Home screen."}
+ "srv.home.myPage.desc": {"text": "Die Vollbildseite links neben dem Haupt-Home-Bildschirm.", "from": "The full-screen page to the left of the main Home screen."},
+ "srv.remoteKeys.pip": {"text": "Kleines TV-Fenster", "from": "Small TV window"},
+ "srv.pip.video": {"text": "Das kleine TV-Fenster geht nur über Apps, die selbst kein Video abspielen, zum Beispiel Spielen.", "from": "The small TV window works over apps that do not play video themselves, such as games."},
+ "srv.pip.pin": {"text": "Dieser Sender ist gesperrt. Öffne ihn in Glasshouse IPTV.", "from": "This channel is locked. Open it in Glasshouse IPTV."},
+ "srv.pip.noChannel": {"text": "Kein Sender zum Anzeigen. Schau zuerst einen in Glasshouse IPTV.", "from": "No channel to show. Watch one in Glasshouse IPTV first."},
+ "srv.pip.install": {"text": "Das kleine TV-Fenster konnte nicht auf dem TV eingerichtet werden. Versuche es gleich noch einmal.", "from": "The small TV window could not be put on the TV. Try again in a moment."},
+ "inputs.pip.desc": {"text": "Der zuletzt in Glasshouse IPTV gesehene Sender in einer Ecke über einem Spiel oder einer anderen App, ohne Ton. Dieselbe Taste oder Kachel schließt es wieder. Eine Taste dafür legst du im Tab „Fernbedienung“ fest.", "from": "The channel last watched in Glasshouse IPTV, in a corner over a game or another app, without sound. The same key or tile closes it. Set a key for it on the Remote tab."},
+ "inputs.pip.tile": {"text": "Kachel in der Eingangsleiste", "from": "Tile on the input bar"},
+ "inputs.pip.tileDesc": {"text": "Die letzte Kachel der Glasshouse-Eingangsleiste öffnet und schließt das Fenster. Dafür OK drücken.", "from": "The last tile on Glasshouse Input bar opens and closes the window. Press OK on it."},
+ "inputs.pip.corner": {"text": "Ecke", "from": "Corner"},
+ "inputs.pip.bottomRight": {"text": "Unten rechts", "from": "Bottom right"},
+ "inputs.pip.bottomLeft": {"text": "Unten links", "from": "Bottom left"},
+ "inputs.pip.topRight": {"text": "Oben rechts", "from": "Top right"},
+ "inputs.pip.topLeft": {"text": "Oben links", "from": "Top left"},
+ "inputs.pip.size": {"text": "Größe", "from": "Size"},
+ "inputs.pip.small": {"text": "Klein", "from": "Small"},
+ "inputs.pip.medium": {"text": "Mittel", "from": "Medium"},
+ "inputs.pip.large": {"text": "Groß", "from": "Large"}
 }

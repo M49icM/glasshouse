@@ -40,6 +40,8 @@ var iptvModule = null;
 var lgHomeLayoutAvailable = null;
 var lgHomeOptions = null;
 var postGuard = null;
+/** @type {typeof import('./pip') | null} */
+var pipModule = null;
 /** @type {typeof import('./privacy') | null} */
 var privacyModule = null;
 var readJsonBody = null;
@@ -73,6 +75,7 @@ function init(ctx) {
   if (ctx.handleUpload !== undefined) handleUpload = ctx.handleUpload;
   if (ctx.homeLauncherModule !== undefined) homeLauncherModule = ctx.homeLauncherModule;
   if (ctx.homeModule !== undefined) homeModule = ctx.homeModule;
+  if (ctx.pipModule !== undefined) pipModule = ctx.pipModule;
   if (ctx.homePictureModule !== undefined) homePictureModule = ctx.homePictureModule;
   if (ctx.homebarModule !== undefined) homebarModule = ctx.homebarModule;
   if (ctx.installError !== undefined) installError = ctx.installError;
@@ -278,7 +281,11 @@ function handleHomeRoute(req, res, u, pathname) {
     }
     if (pathname === '/api/home/catalogue') {
       return homeModule.catalogueReply(function (c) {
-        if (c && typeof c === 'object') c.clockHour12 = clockHour12();
+        if (c && typeof c === 'object') {
+          c.clockHour12 = clockHour12();
+          // The input bar's last tile (lib/pip.js).
+          if (pipModule) c.pip = pipModule.tile();
+        }
         reply(c);
       }, { iptvOnly: !!(u.query && u.query.mode === 'iptv') });
     }

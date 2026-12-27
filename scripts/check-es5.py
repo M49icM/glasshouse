@@ -247,7 +247,7 @@ else:
                 assets / 'setup-phone.html', assets / 'home.html', assets / 'home-iptv.js', assets / 'home-iptv-ui.js', assets / 'radio-scene.js', assets / 'home-iptv.css', assets / 'iptv-names.js', assets / 'iptv-logo-copies.js', assets / 'iptv-finder.js', assets / 'iptv-finder.css', assets / 'dashboard-iptv.js', assets / 'home-app' / 'index.html', assets / 'home-input-app' / 'index.html',
                 assets / 'home-kit.js', assets / 'home-web.html', assets / 'home-minimal.html',
                 assets / 'devicons.js', assets / 'home-early.js', assets / 'inputbar-app' / 'index.html', assets / 'inputbar-app' / 'switcher.js', assets / 'homebar-app' / 'index.html', assets / 'ask-app' / 'index.html', assets / 'ask.html',
-                assets / 'hacamera-app' / 'index.html', assets / 'hacamera.html', assets / 'hacamera-live.js', assets / 'hacamera-webrtc.js',
+                assets / 'hacamera-app' / 'index.html', assets / 'pip-app' / 'index.html', assets / 'hacamera.html', assets / 'hacamera-live.js', assets / 'hacamera-webrtc.js',
                 assets / 'habar-app' / 'index.html', assets / 'habar.html', assets / 'settingsbar-app' / 'index.html', assets / 'settingsbar.html', assets / 'ha-card.js', assets / 'ha-card.css', assets / 'iptv-app' / 'index.html',
                 assets / 'wakefocus-app' / 'index.html',
                 root / 'docs' / 'development' / 'example-launcher.html']
