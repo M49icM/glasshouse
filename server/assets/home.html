@@ -7369,6 +7369,7 @@ html[lang="vi"] #srcTitle,html[lang="vi"] #plMode,html[lang="vi"] #pvMode,html[l
       if (by === 'shown') { iptvAppBack(); iptvAppNote('shown'); }
       beat();
       if (data) {
+        if (!iptv.lineupReady()) iptv.loadLineup();
         if (playAsked) openAskedPlay();
         else if (guideAsked) openAskedGuide();
       }

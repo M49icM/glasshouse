@@ -35,8 +35,8 @@ var VIDEO_APPS = /^(?:com\.webos\.app\.)?(livetv|av\d*|comp\d*|hdmi\d*|externali
 var GONE_MS = 5000;
 // A question waits this long for something to change, looked at this often.
 var WAIT_MS = 1000, LOOK_MS = 100;
-// As a game loads or closes, the TV opens its last input for up to 0.9 s (a C1, webOS 6.5.3).
-var TV_OPENED_MS = 1500;
+// As a game loads or closes, the TV opens its last input for up to 1.4 s (a C1, webOS 6.5.3).
+var TV_OPENED_MS = 2500;
 // Glasshouse IPTV has the channel up after 1.8 to 3.2 s there.
 var GROWN_MS = 5000;
 
@@ -159,7 +159,8 @@ function look() {
   }
   var ms = now() - over.at;
   if (over.byTv) return { stay: ms < TV_OPENED_MS, grow: false };
-  var grow = over.grows && !over.playing && ms < GROWN_MS;
+  // Already playing by the time it is named in front: there is no picture left to grow.
+  var grow = over.grows && !over.playing && !iptvModule.watching() && ms < GROWN_MS;
   return { stay: grow, grow: grow };
 }
 

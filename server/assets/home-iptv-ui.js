@@ -634,17 +634,24 @@
      * seen is the one a lease's reply gave, else it is the catalogue's.
      */
     var tvLineup = null, tvLineupRev = -1, tvLineupBusy = false, tvLineupNext = null;
+    // Requests give up after 8 s; one never answered was lost as the TV held the page still.
+    var tvLineupAt = 0, LINEUP_LOST_MS = 9000, LINEUP_RETRY_MS = 1500;
     function loadLineup(seen) {
       var st = h.data() && h.data().iptvStatus;
       var rev = typeof seen === 'number' ? seen : st ? st.lineupRevision : null;
       if (typeof rev !== 'number' || rev === tvLineupRev) return;
       // Heard of while one is read: compared with what that one brings.
-      if (tvLineupBusy) { tvLineupNext = rev; return; }
+      if (tvLineupBusy && Date.now() - tvLineupAt < LINEUP_LOST_MS) { tvLineupNext = rev; return; }
       tvLineupBusy = true;
+      tvLineupAt = Date.now();
       tvLineupNext = null;
       getJson('/api/iptv/lineup', function (r) {
         tvLineupBusy = false;
-        if (!r || !r.ok) return;
+        if (!r || !r.ok) {
+          // The Glasshouse IPTV app has nothing to show without it; hidden, it asks again as it is shown.
+          if (!tvLineup && h.iptvApp()) setTimeout(function () { if (!tvLineup && !document.hidden) loadLineup(); }, LINEUP_RETRY_MS);
+          return;
+        }
         (r.channels || []).forEach(tidyItem);
         var bySection = {};
         (r.sections || []).forEach(function (sec) { bySection[sec.id] = sec; });
