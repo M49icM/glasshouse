@@ -5316,6 +5316,7 @@ function pageBuild() { return buildId + (clock.language() ? '/' + clock.language
 
 function beat(body) {
   if (body && body.iptvApp === true) {
+    if (typeof body.note === 'string') console.log('home: IPTV app ' + body.note.replace(/[^\w .:=\/-]/g, '').slice(0, 120));
     var iptvSaver = powerState === 'Screen Saver' || !!(screensaversModule && screensaversModule.launchedShowing());
     var iptvInFront = foreground === IPTV_APP;
     if (iptvModule && typeof body.iptv === 'boolean') iptvModule.front(body.iptv && iptvInFront);

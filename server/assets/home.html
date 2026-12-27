@@ -5515,8 +5515,28 @@ html[lang="vi"] #srcTitle,html[lang="vi"] #plMode,html[lang="vi"] #pvMode,html[l
    * second after a cold start, found LG's Home still in front and closed the
    * app as it opened (an OLED42C24LA, webOS 9.2.2). So "covered" closes it
    * once it has been in front, or once it has had the time to come there.
+   * The same counts from each return (iptvAppBack): the TV can hold the page
+   * still while it is covered, and what was due then ran as it came forward,
+   * with the server still naming HDMI 1: the app closed 23 to 96 ms after it
+   * had opened (a C1, webOS 6.5.3).
    */
   var iptvAppSeenFront = false, iptvAppStarted = Date.now(), IPTV_APP_FRONT_WAIT_MS = 10000;
+  // Shown before its relaunch arrives, the page has nothing open or asked for yet.
+  var IPTV_APP_ASK_WAIT_MS = 2000;
+  var beatGen = 0, beatDueAt = 0;
+  function iptvAppBack() {
+    beatGen++;
+    iptvAppSeenFront = false;
+    iptvAppStarted = Date.now();
+  }
+  // A line in the server's log on why the Glasshouse IPTV app opened, stayed empty or closed.
+  function iptvAppNote(text) {
+    postJson('/api/home/beat', { iptvApp: true, note: text + ' hidden=' + document.hidden + ' data=' + !!data + ' asked=' + !!guideAsked + '/' + !!playAsked });
+  }
+  function closeIptvApp(why) {
+    iptvAppNote('closing: ' + why);
+    window.close();
+  }
   var iptvEmptyOpen = false;
   var guideOnly = iptvAppMode;
   var GUIDE_WAIT_MS = 5000;
@@ -7205,11 +7225,15 @@ html[lang="vi"] #srcTitle,html[lang="vi"] #plMode,html[lang="vi"] #pvMode,html[l
   // Each beat schedules the next, sooner while the screen saver covers the page.
   function scheduleBeat(ms) {
     clearTimeout(beatTimer);
+    beatDueAt = Date.now() + ms;
     beatTimer = setTimeout(beat, ms);
   }
 
   function beat(onReturn) {
+    // Long overdue: the page was held still.
+    if (iptvAppMode && beatDueAt && Date.now() - beatDueAt > BEAT_MS) iptvAppBack();
     scheduleBeat(BEAT_MS);
+    var gen = beatGen;
     // With no usable catalogue, let the server's ten-second watchdog recover Home.
     if (!data || !layout) return;
     // Whether the page has the keyboard: after a wake on webOS 11 it can be
@@ -7223,9 +7247,12 @@ html[lang="vi"] #srcTitle,html[lang="vi"] #plMode,html[lang="vi"] #pvMode,html[l
         beatFails = 0;
         if (iptvAppMode) {
           if (r.reload) return reloadPage();
+          // Sent before the app was opened again: it says what was in front then.
+          if (gen !== beatGen) return;
           if (r.front) iptvAppSeenFront = true;
           var behind = r.covered && !r.saver && (iptvAppSeenFront || Date.now() - iptvAppStarted > IPTV_APP_FRONT_WAIT_MS);
-          if (guideOnlyLeft() || behind) return window.close();
+          if (behind) return closeIptvApp('covered');
+          if (guideOnlyLeft() && Date.now() - iptvAppStarted > IPTV_APP_ASK_WAIT_MS) return closeIptvApp('nothing open');
           saverUp = !!r.saver;
           if (r.saver) scheduleBeat(SAVER_BEAT_MS);
           $('fault').className = '';
@@ -7335,11 +7362,15 @@ html[lang="vi"] #srcTitle,html[lang="vi"] #plMode,html[lang="vi"] #pvMode,html[l
       returnedBy = by || '';
       returnedAt = Date.now();
       backDown = false;
+      if (by === 'shown') { iptvAppBack(); iptvAppNote('shown'); }
       beat();
       if (data) {
         if (playAsked) openAskedPlay();
         else if (guideAsked) openAskedGuide();
       }
+      // Covered before its first catalogue came, it is not asked for again while
+      // hidden: the app stayed black but for the clock, whatever opened it.
+      else { loading = null; load(); }
       return;
     }
     cancelDarken();
@@ -7520,10 +7551,8 @@ html[lang="vi"] #srcTitle,html[lang="vi"] #plMode,html[lang="vi"] #pvMode,html[l
     // comes forward only when it asks: opened again in the moment before it
     // closes itself behind another app, it would otherwise stay hidden.
     if (iptvAppMode) {
-      // The server still names the app it was opened over for a moment: a beat then
-      // closed the page 25 ms after it had come forward (a C1, webOS 6.5.3).
-      iptvAppSeenFront = false;
-      iptvAppStarted = Date.now();
+      iptvAppBack();
+      iptvAppNote('relaunch');
       var sys = window.webOSSystem || window.PalmSystem;
       try { if (sys && sys.activate) sys.activate(); } catch (e) {}
     }
