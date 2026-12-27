@@ -5660,6 +5660,7 @@
  "srv.home.myPage": {"text": "Meine Seite", "from": "My Page"},
  "srv.home.myPage.desc": {"text": "Die Vollbildseite links neben dem Haupt-Home-Bildschirm.", "from": "The full-screen page to the left of the main Home screen."},
  "srv.remoteKeys.pip": {"text": "Kleines TV-Fenster", "from": "Small TV window"},
+ "srv.pip.tile": {"text": "TV-Fenster", "from": "TV window"},
  "srv.pip.video": {"text": "Das kleine TV-Fenster geht nur über Apps, die selbst kein Video abspielen, zum Beispiel Spielen.", "from": "The small TV window works over apps that do not play video themselves, such as games."},
  "srv.pip.pin": {"text": "Dieser Sender ist gesperrt. Öffne ihn in Glasshouse IPTV.", "from": "This channel is locked. Open it in Glasshouse IPTV."},
  "srv.pip.noChannel": {"text": "Kein Sender zum Anzeigen. Schau zuerst einen in Glasshouse IPTV.", "from": "No channel to show. Watch one in Glasshouse IPTV first."},

@@ -194,5 +194,5 @@ module.exports = {
   // Whether the input bar's tile needs the app on the TV.
   tileOn: function () { return settings().tile; },
   // The name of the input bar's tile in the TV's language, or '' without one.
-  tile: function () { return settings().tile && available() ? say.textForLocale('srv.remoteKeys.pip', 'Small TV window', clock.qtLocale()) : ''; }
+  tile: function () { return settings().tile && available() ? say.textForLocale('srv.pip.tile', 'TV window', clock.qtLocale()) : ''; }
 };
