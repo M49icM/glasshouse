@@ -1046,7 +1046,6 @@ pip.init({
   app: function (action, cb) { tvApp(action, cb, 'pip-app'); },
   key: remoteKeys.opensPip,
   byTv: function (id) { return iptvReturn.samLaunchedAsLast(id, '') === true; },
-  iptvOpensLast: function () { return !!glasshouseHome && glasshouseHome.iptvOpensLast(); },
   foreground: function () { return (liveState.state.snapshot().application || {}).app_id || ''; }
 });
 

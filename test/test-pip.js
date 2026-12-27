@@ -15,7 +15,7 @@ console.log('Running test-pip.js ...');
 var dir = path.join(os.tmpdir(), 'pip-' + process.pid);
 fs.mkdirSync(dir);
 var front = 'com.retroarch.webos', key = false, app = [], installs = true;
-var byTv = false, opensLast = false, clock = 1000;
+var byTv = false, clock = 1000;
 var shown = null, tv = null, watching = false;
 var iptv = {
   tunerId: 'p0000000000',
@@ -38,10 +38,10 @@ var iptv = {
   }
 };
 pip.init({ stateDir: dir, iptv: /** @type {*} */ (iptv), foreground: function () { return front; }, allowed: function () { return true; },
-  key: function () { return key; }, byTv: function () { return byTv; }, iptvOpensLast: function () { return opensLast; }, now: function () { return clock; },
+  key: function () { return key; }, byTv: function () { return byTv; }, now: function () { return clock; },
   app: function (action, cb) { app.push(action); cb({ ok: installs }); } });
 
-// Answered at once here: nothing is waited for once the window is to go or to grow.
+// Answered at once here: nothing is waited for once the window is to go.
 function state() {
   var got = null, real = global.setTimeout;
   global.setTimeout = /** @type {*} */ (function (fn, ms) { if (ms < 1000) fn(); return 0; });
@@ -84,35 +84,17 @@ assert.strictEqual(state().stay, false, 'a channel full screen in Glasshouse Hom
 watching = false;
 assert.strictEqual(state().stay, true);
 
-// Glasshouse IPTV opening on the last channel: grown until it plays the channel itself, or never does.
-opensLast = true;
-front = 'com.tvweb.iptv';
-r = state();
-assert.ok(r.stay && r.grow);
-assert.ok(state().grow, 'asked again');
-watching = true;
-assert.strictEqual(state().stay, false, 'it plays already');
-watching = false;
-pip.iptvPlays();
-assert.strictEqual(state().stay, false, 'the video output is wanted');
-front = 'com.retroarch.webos';
-state();
-front = 'com.tvweb.iptv';
-assert.ok(state().grow);
-clock += 5000;
-assert.strictEqual(state().stay, false);
 // The TV opening its last input for a moment as a game loads.
 front = 'com.retroarch.webos';
 state();
 byTv = true;
 front = 'com.tvweb.iptv';
-r = state();
-assert.ok(r.stay && !r.grow);
+assert.strictEqual(state().stay, true);
 clock += 900;
 assert.strictEqual(state().stay, true);
 clock += 1600;
 assert.strictEqual(state().stay, false, 'it stayed there');
-byTv = opensLast = false;
+byTv = false;
 front = 'com.webos.app.home';
 
 // The dashboard's choices, and the app on and off the TV.
@@ -141,7 +123,7 @@ assert.deepEqual(app, ['remove']);
 // The page: opens the channel, leaves the keys where they are, and closes at the next press.
 var html = fs.readFileSync(path.join(__dirname, '../server/assets/pip-app/index.html'), 'utf8');
 var script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
-var timers = [], events = {}, props = [], asked = [], closed = 0, stay = true, grow = false;
+var timers = [], events = {}, props = [], asked = [], closed = 0, stay = true;
 function element() {
   return { children: [], style: {}, get firstChild() { return this.children[0]; },
     setAttribute: function (k, v) { this[k] = v; }, removeAttribute: function (k) { delete this[k]; },
@@ -163,7 +145,7 @@ Xhr.prototype.open = function (m, u) { this.url = u; };
 Xhr.prototype.send = function () {
   asked.push(this.url);
   this.responseText = JSON.stringify(/\/open/.test(this.url) ? { ok: true, url: 'tv://one', type: 'service/webos-broadcast-preview', corner: 'top-left', size: 'small' }
-    : { ok: true, stay: stay, grow: grow, corner: 'top-left', size: 'small' });
+    : { ok: true, stay: stay, corner: 'top-left', size: 'small' });
   this.onload();
 };
 function run() { var due = timers; timers = []; due.forEach(function (t) { if (t.ms < 5000) t.fn(); }); }
@@ -179,12 +161,8 @@ assert.deepEqual(props, ['needFocus=false'], 'the keys stay with the game');
 video.onplaying();
 run();
 assert.strictEqual(body.className, 'top-left small playing', 'the drawn text goes once the channel plays');
-grow = true;
 run(); run();
-assert.strictEqual(body.className, 'top-left small playing grown');
-grow = false;
-run(); run();
-assert.strictEqual(body.className, 'top-left small playing');
+assert.strictEqual(closed, 0);
 events.webOSRelaunch({ detail: { press: 3 } });
 run();
 assert.strictEqual(closed, 0, 'the same press handed over twice does not close it');

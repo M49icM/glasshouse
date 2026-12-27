@@ -487,10 +487,7 @@ function handleHomeRoute(req, res, u, pathname) {
         return body && body.on ? homebarModule.enable(reply) : homebarModule.disable(reply);
       }
       if (pathname === '/api/home/disable') return homeModule.disable(reply);
-      if (pathname === '/api/home/open') {
-        if (pipModule && body && body.kind === 'iptv') pipModule.iptvPlays();
-        return homeModule.open(body, reply);
-      }
+      if (pathname === '/api/home/open') return homeModule.open(body, reply);
       if (pathname === '/api/home/idle-saver') return homeModule.startIdleSaver(reply);
       if (pathname === '/api/home/launcher' && homeLauncherModule) {
         if (body.accent !== undefined) return homeLauncherModule.setAccent(body.revision, body.accent, reply);

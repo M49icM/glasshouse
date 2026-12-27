@@ -18,12 +18,6 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
 .bottom-left #v,.bottom-left #wait{left:48px;bottom:48px}
 .top-right #v,.top-right #wait{right:48px;top:48px}
 .top-left #v,.top-left #wait{left:48px;top:48px}
-/* Glasshouse IPTV opens on the same channel: its corner stays put as it grows (lib/pip.js). */
-.grown #v{width:1920px;height:1080px;transition:all .35s ease-in-out}
-.grown.bottom-right #v{right:0;bottom:0}
-.grown.bottom-left #v{left:0;bottom:0}
-.grown.top-right #v{right:0;top:0}
-.grown.top-left #v{left:0;top:0}
 #say{position:absolute;right:48px;bottom:48px;max-width:640px;padding:20px 28px;border-radius:20px;background:#1b1d20;font-size:26px;line-height:1.35;display:none}
 .saying #say{display:block}
 .saying #v{display:none}
@@ -55,7 +49,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
   var RETRIES = 3, RETRY_MS = 2000;
   var v = document.getElementById('v');
   var sys = window.webOSSystem || window.PalmSystem || {};
-  var closing = false, playing = false, tries = 0, misses = 0, grown = false, startTimer = null;
+  var closing = false, playing = false, tries = 0, misses = 0, startTimer = null;
   var openedAt = Date.now(), seenPress = params().press || 0;
 
   function params() {
@@ -104,7 +98,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
   }
 
   function place(r) {
-    document.body.className = r.corner + ' ' + r.size + (playing ? ' playing' : '') + (grown ? ' grown' : '');
+    document.body.className = r.corner + ' ' + r.size + (playing ? ' playing' : '');
   }
   function again(why) {
     if (closing) return;
@@ -157,9 +151,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
       else {
         misses = 0;
         var saying = document.body.className === 'saying';
-        if (!r.stay && !saying) return close(grown ? 'IPTV took over' : 'video in front');
-        if (r.grow && !grown && playing) note('growing');
-        grown = !!r.grow && playing;
+        if (!r.stay && !saying) return close('video in front');
         if (playing && !saying) place(r);
       }
       setTimeout(ask, r ? ASK_MS : MISSED_MS);

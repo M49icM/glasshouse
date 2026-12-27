@@ -7210,7 +7210,6 @@ module.exports = {
   setStartOnHome: setStartOnHome,
   setCloseToLastInput: function (body, cb) { change(function (done) { setCloseToLastInput(body, done); }, cb); },
   closesToLastInput: closesToLastInput,
-  iptvOpensLast: function () { return readConfig().iptvOpenLast; },
   setStartOnIptv: setStartOnIptv,
   launcherChanged: launcherChanged,
   openFromInput: openFromInput,
