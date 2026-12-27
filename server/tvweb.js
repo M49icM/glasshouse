@@ -110,6 +110,7 @@ var barPress = require('./lib/barpress');
 var haBar = require('./lib/habar');
 var settingsBar = require('./lib/settingsbar');
 var pip = require('./lib/pip');
+var iptvReturn = require('./lib/iptvreturn');
 var overlayRetire = require('./lib/overlay-retire');
 var recommended = require('./lib/recommended');
 var clockFormat = require('./lib/clock');
@@ -1044,7 +1045,9 @@ pip.init({
   allowed: function () { return inputBar.allowed(); },
   app: function (action, cb) { tvApp(action, cb, 'pip-app'); },
   key: remoteKeys.opensPip,
-  foreground: function () { return (liveState.state.snapshot().application || {}).app || ''; }
+  byTv: function (id) { return iptvReturn.samLaunchedAsLast(id, '') === true; },
+  iptvOpensLast: function () { return !!glasshouseHome && glasshouseHome.iptvOpensLast(); },
+  foreground: function () { return (liveState.state.snapshot().application || {}).app_id || ''; }
 });
 
 recommended.init({

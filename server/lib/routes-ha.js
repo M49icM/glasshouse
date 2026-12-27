@@ -398,7 +398,7 @@ function handleHaAndBarsRoute(req, res, u, pathname) {
   // The small TV window's own page (lib/pip.js): the answers can hold a play link with a login, so the TV alone.
   if (/^\/api\/pip\/(open|state|note)$/.test(pathname) && req.method === 'GET' && pipModule) {
     if (!fromTV(req)) return send(res, 403, JSON.stringify({ ok: false, error: 'forbidden' }));
-    if (pathname === '/api/pip/state') return send(res, 200, JSON.stringify(pipModule.state()));
+    if (pathname === '/api/pip/state') return pipModule.state(function (r) { send(res, 200, JSON.stringify(r)); });
     if (pathname === '/api/pip/open') return pipModule.open(function (r) { send(res, 200, JSON.stringify(r)); });
     pipModule.note(u.query.text);
     return send(res, 200, JSON.stringify({ ok: true }));

@@ -10,8 +10,10 @@
  * The TV has one video output, so the window is refused over whatever uses
  * it: an HDMI input, LG's Live TV and Glasshouse IPTV. RetroArch draws its
  * games with the graphics chip and stays in the picture around it (a C1,
- * webOS 6.5.3). The page asks every second whether it may stay, so it lets go
+ * webOS 6.5.3). The page asks all the time whether it may stay, so it lets go
  * of the decoder and the tuner soon after one of those comes to the front.
+ * Glasshouse IPTV opening on the last channel is its own full screen: the
+ * window grows to it, and closes once IPTV plays the channel itself.
  *
  * Strict ES5: runs on node 0.12.
  */
@@ -29,8 +31,14 @@ var SIZES = ['small', 'medium', 'large'];
 // The apps that play on the TV's own video output.
 // The live state names one without its com.webos.app. prefix.
 var VIDEO_APPS = /^(?:com\.webos\.app\.)?(livetv|av\d*|comp\d*|hdmi\d*|externalinput(\..+)?|usbc\d*|miracast.*)$/;
-// The page asks every second; this long without a word, it is gone.
+// The page asks again at each answer; this long without a word, it is gone.
 var GONE_MS = 5000;
+// A question waits this long for something to change, looked at this often.
+var WAIT_MS = 1000, LOOK_MS = 100;
+// As a game loads or closes, the TV opens its last input for up to 0.9 s (a C1, webOS 6.5.3).
+var TV_OPENED_MS = 1500;
+// Glasshouse IPTV has the channel up after 1.8 to 3.2 s there.
+var GROWN_MS = 5000;
 
 var stateDir = '/var/lib/tvweb';
 /** @type {typeof import('./iptv') | null} */
@@ -40,7 +48,14 @@ var allowedFn = function () { return false; };
 /** @type {function(string, function(*): void): void} */
 var appFn = function (action, cb) { cb({ ok: false }); };
 var keyFn = function () { return false; };
+// Whether the TV opened that app itself as another left, rather than someone.
+var byTvFn = function (id) { return false; };
+var iptvOpensLastFn = function () { return false; };
+var now = Date.now;
 var goneTimer = null;
+// What plays over the window: { id, at, byTv, grows, playing }, or null.
+var over = null;
+var told = false;   // the page has been told to grow
 
 function file() { return path.join(stateDir, 'pip.json'); }
 
@@ -109,6 +124,7 @@ function open(cb) {
   function play(url, type) {
     if (s.channel !== id) { s.channel = id; save(s); }
     console.log('pip: opened on ' + id);
+    over = null;
     heard();
     cb({ ok: true, url: url, type: type, corner: s.corner, size: s.size });
   }
@@ -133,16 +149,41 @@ function heard() {
   if (goneTimer.unref) goneTimer.unref();
 }
 
-// For the page every second while it is up: whether it stays, and where.
-function state() {
-  var s = settings(), stay = !videoInFront();
-  if (stay) heard();
-  else {
-    clearTimeout(goneTimer);
-    overlayStay.release();
+// Whether the window stays and, over Glasshouse IPTV about to play, grows.
+function look() {
+  var id = String(foregroundFn() || '');
+  if (!videoInFront()) { over = null; return { stay: true, grow: false }; }
+  if (!over || over.id !== id) {
+    var byTv = byTvFn(id);
+    over = { id: id, at: now(), byTv: byTv, grows: id === IPTV_APP && !byTv && iptvOpensLastFn(), playing: false };
   }
-  return { ok: true, stay: stay, corner: s.corner, size: s.size };
+  var ms = now() - over.at;
+  if (over.byTv) return { stay: ms < TV_OPENED_MS, grow: false };
+  var grow = over.grows && !over.playing && ms < GROWN_MS;
+  return { stay: grow, grow: grow };
 }
+
+// For the page while it is up: whether it stays, and where. Answered as that changes, or after a second.
+function state(cb) {
+  var before = null, left = Math.round(WAIT_MS / LOOK_MS);
+  (function again() {
+    var s = settings(), l = look();
+    var answer = { ok: true, stay: l.stay, grow: l.grow, corner: s.corner, size: s.size };
+    var text = JSON.stringify(answer);
+    if (before === null) before = text;
+    if (l.stay && !(l.grow && !told) && text === before && left-- > 0) return setTimeout(again, LOOK_MS);
+    told = l.grow;
+    if (l.stay) heard();
+    else {
+      clearTimeout(goneTimer);
+      overlayStay.release();
+    }
+    cb(answer);
+  })();
+}
+
+// Glasshouse IPTV opens a channel, and needs the video output the window holds.
+function iptvPlays() { if (over) over.playing = true; }
 
 // The page's account of what it saw, a line in the log.
 function note(text) {
@@ -187,11 +228,14 @@ function init(opts) {
   if (typeof opts.allowed === 'function') allowedFn = opts.allowed;
   if (typeof opts.app === 'function') appFn = opts.app;
   if (typeof opts.key === 'function') keyFn = opts.key;
+  if (typeof opts.byTv === 'function') byTvFn = opts.byTv;
+  if (typeof opts.iptvOpensLast === 'function') iptvOpensLastFn = opts.iptvOpensLast;
+  if (typeof opts.now === 'function') now = opts.now;
 }
 
 module.exports = {
   APP: APP, init: init, available: available, summary: summary, set: set,
-  open: open, state: state, note: note,
+  open: open, state: state, note: note, iptvPlays: iptvPlays,
   // Whether the input bar's tile needs the app on the TV.
   tileOn: function () { return settings().tile; },
   // The name of the input bar's tile in the TV's language, or '' without one.
