@@ -6,19 +6,25 @@
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font-family:sans-serif;color:#fff}
-#v{position:absolute;width:480px;height:270px}
-.small #v{width:384px;height:216px}
-.large #v{width:640px;height:360px}
-.bottom-right #v{right:48px;bottom:48px}
-.bottom-left #v{left:48px;bottom:48px}
-.top-right #v{right:48px;top:48px}
-.top-left #v{left:48px;top:48px}
+#v,#wait{position:absolute;width:480px;height:270px}
+/* Drawn until the picture is there. The text matters: WebAppMgr brought up a page without any only after 8.3 s, with it after 0.5 s (a C1, webOS 6.5.3). */
+#wait{background:#000;color:#777;font-size:40px;line-height:270px;text-align:center}
+.playing #wait,.saying #wait{display:none}
+.small #v,.small #wait{width:384px;height:216px}
+.small #wait{line-height:216px}
+.large #v,.large #wait{width:640px;height:360px}
+.large #wait{line-height:360px}
+.bottom-right #v,.bottom-right #wait{right:48px;bottom:48px}
+.bottom-left #v,.bottom-left #wait{left:48px;bottom:48px}
+.top-right #v,.top-right #wait{right:48px;top:48px}
+.top-left #v,.top-left #wait{left:48px;top:48px}
 #say{position:absolute;right:48px;bottom:48px;max-width:640px;padding:20px 28px;border-radius:20px;background:#1b1d20;font-size:26px;line-height:1.35;display:none}
 .saying #say{display:block}
 .saying #v{display:none}
 </style>
 </head>
-<body>
+<body class="bottom-right medium">
+<div id="wait">TV</div>
 <video id="v" muted></video>
 <div id="say"></div>
 <script>
@@ -37,11 +43,14 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
   var START_MS = 12000;
   // Without an answer for this many asks in a row, the server is gone.
   var MISSES = 10;
+  // How long the drawn text stays once the channel plays, so that it is painted at all.
+  var WAIT_MS = 500;
+  // The TV shows its last input for a moment as a game loads: asked once more before closing.
+  var SURE_MS = 400;
   var RETRIES = 3, RETRY_MS = 2000;
-  var FOCUS_MS = 700, FOCUS_TRIES = 6;
   var v = document.getElementById('v');
   var sys = window.webOSSystem || window.PalmSystem || {};
-  var closing = false, playing = false, tries = 0, misses = 0, focusTries = 0, startTimer = null;
+  var closing = false, playing = false, tries = 0, misses = 0, covered = 0, startTimer = null;
   var openedAt = Date.now(), seenPress = params().press || 0;
 
   function params() {
@@ -82,29 +91,21 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
 
   /*
    * The keys stay with the app under the window: RetroArch pauses its game
-   * without them (pause_nonactive). On a C1 (webOS 6.5.3) "false" set once left
-   * them here, and "true" and then "false" 0.7 s later gave them back.
+   * without them (pause_nonactive). Set before a floating window is up, this
+   * never takes them (a C1, webOS 6.5.3), though document.hasFocus() says it did.
    */
-  function needFocus(on) {
-    try { sys.window.setProperty('needFocus', on ? 'true' : 'false'); } catch (e) {}
-  }
-  function giveBackKeys() {
-    if (closing || !document.hasFocus()) return;
-    if (focusTries++ >= FOCUS_TRIES) return note('keys not given back');
-    needFocus(true);
-    setTimeout(function () {
-      needFocus(false);
-      setTimeout(giveBackKeys, FOCUS_MS);
-    }, FOCUS_MS);
+  function noKeys() {
+    try { sys.window.setProperty('needFocus', 'false'); } catch (e) {}
   }
 
   function place(r) {
-    document.body.className = r.corner + ' ' + r.size;
+    document.body.className = r.corner + ' ' + r.size + (playing ? ' playing' : '');
   }
   function again(why) {
     if (closing) return;
     clearVideo();
     playing = false;
+    document.body.classList.remove('playing');
     if (tries++ >= RETRIES) return close('no picture, ' + why);
     note('again: ' + why);
     setTimeout(open, RETRY_MS);
@@ -116,6 +117,7 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
       clearTimeout(startTimer);
       if (!playing) note('playing');
       playing = true;
+      setTimeout(function () { if (playing) document.body.classList.add('playing'); }, WAIT_MS);
       tries = 0;
     };
     v.onended = function () { again('ended'); };
@@ -149,7 +151,9 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
       if (!r) { if (++misses >= MISSES) return close('server gone'); }
       else {
         misses = 0;
-        if (!r.stay && document.body.className !== 'saying') return close('video in front');
+        if (r.stay || document.body.className === 'saying') covered = 0;
+        else if (++covered > 1) return close('video in front');
+        else return setTimeout(ask, SURE_MS);
         if (r.stay && playing) place(r);
       }
       setTimeout(ask, ASK_MS);
@@ -167,11 +171,9 @@ html,body{width:1920px;height:1080px;background:transparent;overflow:hidden;font
   document.addEventListener('keydown', function (e) {
     if (e.keyCode === 461 || e.keyCode === 8) close('back');
   });
-  window.addEventListener('focus', function () { setTimeout(giveBackKeys, FOCUS_MS); });
 
-  needFocus(false);
+  noKeys();
   if (sys.activate) sys.activate();
-  setTimeout(giveBackKeys, FOCUS_MS);
   open();
   setTimeout(ask, ASK_MS);
 })();

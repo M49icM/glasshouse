@@ -64,7 +64,8 @@ assert.ok(r.text);
 shown = null;
 
 // Not over the TV's own video.
-['com.webos.app.hdmi1', 'com.webos.app.livetv', 'com.tvweb.iptv'].forEach(function (id) {
+// The live state names an input without its prefix.
+['hdmi1', 'com.webos.app.hdmi1', 'livetv', 'com.webos.app.livetv', 'com.tvweb.iptv'].forEach(function (id) {
   front = id;
   assert.strictEqual(opened().error, 'video', id);
   assert.strictEqual(pip.state().stay, false, id);
@@ -98,21 +99,23 @@ app = [];
 set({ tile: false });
 assert.deepEqual(app, ['remove']);
 
-// The page: opens the channel, gives the keys back, and closes at the next press.
+// The page: opens the channel, leaves the keys where they are, and closes at the next press.
 var html = fs.readFileSync(path.join(__dirname, '../server/assets/pip-app/index.html'), 'utf8');
 var script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
-var timers = [], events = {}, props = [], asked = [], closed = 0, focused = true, stay = true;
+var timers = [], events = {}, props = [], asked = [], closed = 0, stay = true;
 function element() {
   return { children: [], style: {}, get firstChild() { return this.children[0]; },
     setAttribute: function (k, v) { this[k] = v; }, removeAttribute: function (k) { delete this[k]; },
     appendChild: function (c) { this.children.push(c); }, removeChild: function () { this.children.shift(); },
     load: function () {}, pause: function () {}, play: function () { return null; } };
 }
-var video = element(), box = element(), body = { className: '' };
+var video = element(), box = element(), body = { className: '', classList: {
+  add: function (c) { if ((' ' + body.className + ' ').indexOf(' ' + c + ' ') === -1) body.className += ' ' + c; },
+  remove: function (c) { body.className = body.className.split(' ').filter(function (x) { return x !== c; }).join(' '); }
+} };
 var win = {
   PalmSystem: { launchParams: '{"press":3}', activate: function () {}, window: { setProperty: function (k, v) {
     props.push(k + '=' + v);
-    if (props.slice(-2).join() === 'needFocus=true,needFocus=false') focused = false;
   } } },
   addEventListener: function (n, f) { events[n] = f; }, close: function () { closed++; }
 };
@@ -127,13 +130,21 @@ Xhr.prototype.send = function () {
 function run() { var due = timers; timers = []; due.forEach(function (t) { if (t.ms < 5000) t.fn(); }); }
 vm.runInNewContext(script, { window: win, XMLHttpRequest: Xhr, JSON: JSON, Date: Date, encodeURIComponent: encodeURIComponent,
   setTimeout: function (fn, ms) { timers.push({ fn: fn, ms: ms }); return timers.length; }, clearTimeout: function () {},
-  document: { body: body, hasFocus: function () { return focused; }, addEventListener: function (n, f) { events[n] = f; },
+  document: { body: body, addEventListener: function (n, f) { events[n] = f; },
     getElementById: function (id) { return id === 'v' ? video : box; }, createElement: element } });
 assert.strictEqual(video.children[0].src, 'tv://one');
 assert.strictEqual(video.muted, true);
 assert.strictEqual(body.className, 'top-left small');
 run(); run(); run();
-assert.strictEqual(focused, false, 'the keys go back to the game');
+assert.deepEqual(props, ['needFocus=false'], 'the keys stay with the game');
+video.onplaying();
+run();
+assert.strictEqual(body.className, 'top-left small playing', 'the drawn text goes once the channel plays');
+stay = false;
+run();
+stay = true;
+run(); run();
+assert.strictEqual(closed, 0, 'an input shown for a moment as a game loads does not close it');
 events.webOSRelaunch({ detail: { press: 3 } });
 run();
 assert.strictEqual(closed, 0, 'the same press handed over twice does not close it');

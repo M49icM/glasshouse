@@ -27,7 +27,8 @@ var IPTV_APP = 'com.tvweb.iptv';
 var CORNERS = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
 var SIZES = ['small', 'medium', 'large'];
 // The apps that play on the TV's own video output.
-var VIDEO_APPS = /^com\.webos\.app\.(livetv|hdmi\d*|externalinput(\..+)?|usbc\d*|miracast.*)$/;
+// The live state names one without its com.webos.app. prefix.
+var VIDEO_APPS = /^(?:com\.webos\.app\.)?(livetv|av\d*|comp\d*|hdmi\d*|externalinput(\..+)?|usbc\d*|miracast.*)$/;
 // The page asks every second; this long without a word, it is gone.
 var GONE_MS = 5000;
 
